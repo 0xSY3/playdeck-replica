@@ -1,0 +1,47 @@
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+
+export const DEFAULTS = {
+  about: '',
+  // Names left out of what it keeps and says.
+  leaveOut: [],
+  signature: 'Sent by my Playdeck replica, on a rule I set.',
+  model: '',
+  modelConnector: 'playdeck-model',
+  // How hard a model that thinks first should think before a list, where its service takes that ("low").
+  listEffort: '',
+  telegramConnector: 'playdeck-telegram',
+  telegramChat: null,
+  slackChannel: '',
+  askOn: 'web',
+  repos: [],
+  // Which connected account at the mail service is the owner's Gmail ("ca_…").
+  mailAccount: '',
+  watchingMail: false,
+  watchingMailSince: null,
+  watching: false,
+  watchingSince: null,
+  includeOwn: false,
+  awake: false,
+  door: false,
+};
+
+// Settings, no secrets.
+export class Config {
+  #values;
+
+  constructor(path) {
+    this.path = path;
+    this.#values = { ...DEFAULTS, ...(existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}) };
+  }
+
+  get() {
+    return this.#values;
+  }
+
+  set(changes) {
+    const next = { ...this.#values, ...changes };
+    writeFileSync(`${this.path}.tmp`, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600, flush: true });
+    renameSync(`${this.path}.tmp`, this.path);
+    this.#values = next;
+  }
+}
