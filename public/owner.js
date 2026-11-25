@@ -1,0 +1,170 @@
+import { brand, onEnter, showGate, unlockForm } from './arrive.js';
+import { drawApps } from './page-apps.js';
+import { drawMemory } from './page-memory.js';
+import { drawNeeds, waiting } from './page-needs.js';
+import { drawPublic } from './page-public.js';
+import { drawReceipts } from './page-receipts.js';
+import { drawRules } from './page-rules.js';
+import { drawToday, isTalking } from './page-today.js';
+import { act, apps, by, load, receiptWords, set, store } from './store.js';
+import { $, SignedOut, at, button, call, doing, h, icon, lasting, logo, onSignedOut, plural, toast } from './ui.js';
+
+const REFRESH_MS = 5000;
+
+const today = () => new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+const PAGES = [
+  { group: 'Replica', id: 'today', label: 'Today', mark: 'sun', draw: drawToday, about: today, rail: true },
+  { group: 'Replica', id: 'needs', label: 'Needs you', mark: 'inbox', draw: drawNeeds, about: () => 'Nothing here happens until you say so', count: () => waiting() },
+  { group: 'Replica', id: 'memory', label: 'Memory', mark: 'waypoints', draw: drawMemory, about: () => 'What it knows, where from, and who may hear it' },
+  { group: 'Replica', id: 'public', label: 'Public page', short: 'Public', mark: 'globe', draw: drawPublic, about: () => 'Where other people talk to your replica' },
+  { group: 'You', id: 'rules', label: 'Rules', mark: 'shield-check', draw: drawRules, about: () => 'Checked in plain code, outside the model' },
+  { group: 'You', id: 'apps', label: 'Connections', short: 'Apps', mark: 'plug', draw: drawApps, about: () => 'Where it works and where it asks you' },
+  { group: 'You', id: 'receipts', label: 'Receipts', mark: 'receipt-text', draw: drawReceipts, about: () => 'Everything it did or refused' },
+];
+let current = PAGES.find(({ id }) => id === location.hash.slice(1)) ?? PAGES[0];
+
+/* ---------- moving about ---------- */
+
+store.go = (id) => {
+  $('app').classList.remove('rail-open');
+  current = PAGES.find((p) => p.id === id);
+  history.replaceState(null, '', `#${id}`);
+  draw();
+  $('page').scrollTop = 0;
+  $('page').focus();
+};
+
+// Where there is no room for the cards beside the page, they come over it.
+store.panel = () => {
+  $('app').classList.toggle('rail-open');
+  drawRail();
+};
+
+// Redrawn without moving what is being read.
+function drawPage() {
+  const tops = [...$('page').querySelectorAll('[data-keep]')].map((el) => [el.dataset.keep, el.scrollTop]);
+  const { scrollTop } = $('page');
+  $('page').className = `page page-${current.id}`;
+  $('page').replaceChildren(...[current.draw()].flat().filter(Boolean));
+  $('page').scrollTop = scrollTop;
+  tops.forEach(([name, top]) => { const el = $('page').querySelector(`[data-keep="${name}"]`); if (el) el.scrollTop = top; });
+}
+
+function draw() {
+  $('app').classList.toggle('no-rail', !current.rail);
+  drawNav();
+  drawTop();
+  drawRail();
+  drawPage();
+}
+
+store.changed = ({ rail = false } = {}) => {
+  if ($('app').hidden) return;
+  if (!rail) return draw();
+  drawNav();
+  drawRail();
+};
+
+async function enter() {
+  await load();
+  $('gate').hidden = true;
+  $('app').hidden = false;
+  draw();
+}
+onEnter(enter);
+onSignedOut(() => { showGate().catch((error) => toast(error.message, true)); });
+
+async function refresh() {
+  if ($('app').hidden || document.hidden) return;
+  const isNew = await load();
+  drawTop();
+  drawRail();
+  if (!isNew) return;
+  drawNav();
+  // Redrawing under someone's hands would take their cursor away.
+  const isBusy = $('page').contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  if (!isBusy && !(current.id === 'today' && isTalking())) drawPage();
+}
+
+/* ---------- around the page ---------- */
+
+function drawNav() {
+  const groups = [...new Set(PAGES.map((p) => p.group))];
+  $('nav').replaceChildren(...groups.flatMap((group) => [
+    h('p', { class: 'nav-group' }, group),
+    ...PAGES.filter((p) => p.group === group).map((p) => {
+      const count = p.count?.() ?? 0;
+      return h('button', { type: 'button', class: 'nav-item', 'aria-current': p === current ? 'page' : false, onclick: () => store.go(p.id) }, icon(p.mark, 17), h('span', { class: 'nav-label' }, p.label), h('span', { class: 'nav-short' }, p.short ?? p.label), count ? h('b', { class: 'count' }, String(count)) : null);
+    }),
+  ]));
+  const { name } = store.state.owner;
+  $('who').replaceChildren(
+    h('span', { class: 'face' }, name.charAt(0).toUpperCase()),
+    h('span', { class: 'who' }, h('b', {}, name), h('small', {}, icon('key-round', 12), 'Owner')),
+    h('button', { class: 'bare', type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: doing(async () => { await call('/owner/sign-out', {}); await showGate(); }) }, icon('log-out', 16)),
+  );
+}
+
+function drawTop() {
+  const { awake } = store.state;
+  $('top').replaceChildren(
+    h('h1', {}, current.label),
+    h('p', {}, current.about()),
+    h('button', { type: 'button', class: `pulse ${awake.held ? 'pulse-on' : ''}`, title: `No restart for ${lasting(Math.floor(awake.up / 60))}`, onclick: store.panel }, h('i', {}), awake.held ? 'Awake day and night' : 'Sleeps when idle'),
+    h('button', { class: 'square', type: 'button', title: 'Light or dark', 'aria-label': 'Light or dark', onclick: turnTheme }, icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 16)),
+  );
+}
+
+function turnTheme() {
+  const isDark = document.documentElement.dataset.theme !== 'dark';
+  document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+  localStorage.setItem('theme', isDark ? 'dark' : 'light');
+  drawTop();
+}
+
+const railHead = (label, id, more) => h('header', { class: 'rail-head' }, h('h2', {}, label), id ? h('button', { type: 'button', class: 'linky', onclick: () => store.go(id) }, more) : null);
+
+function drawRail() {
+  if (!current.rail && !$('app').classList.contains('rail-open')) return $('rail').replaceChildren();
+  // A key half typed must not vanish under the owner.
+  if ($('rail').contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName)) return null;
+  const { held, receipts } = store.state;
+  return $('rail').replaceChildren(
+    h('section', {}, railHead('Needs you', held.length ? 'needs' : null, 'All'),
+      held.length ? h('ul', { class: 'rail-list' }, ...held.slice(0, 3).map((r) => h('li', {}, h('button', { type: 'button', class: 'rail-ask', onclick: () => store.go('needs') }, h('b', {}, r.what.charAt(0).toUpperCase() + r.what.slice(1)), h('small', {}, by(r.actor))))))
+        : h('p', { class: 'good' }, icon('check', 16), 'Nothing needs you.')),
+    h('section', {}, railHead('In reach', 'apps', 'Manage'),
+      h('ul', { class: 'tiles' }, ...apps().map((app) => h('li', { class: `tile ${app.on ? '' : 'tile-off'}`, title: app.on ? app.name : `${app.name}, not connected` }, logo(app.id, 22))))),
+    memoryCard(),
+    awakeCard(),
+    h('section', {}, railHead('Latest receipts', 'receipts', 'All'),
+      h('ul', { class: 'rail-list' }, ...receipts.last.slice(0, 3).map((r) => {
+        const { text, chip, tone } = receiptWords(r);
+        return h('li', { class: 'rail-receipt' }, h('div', {}, h('b', {}, text), h('small', {}, at(r.at))), tone ? h('span', { class: `chip chip-${tone}` }, chip) : null);
+      }))),
+  );
+}
+
+function memoryCard() {
+  const { memory } = store.state;
+  if (!memory.unlocked) {
+    return h('section', { class: 'note-card note-grey' }, h('b', {}, icon('lock', 16), 'Memory locked'), h('p', {}, 'It still answers with open facts, takes notes and holds drafts. It learns nothing until you open it.'),
+      unlockForm((key, hours) => act('/owner/unlock', { key, hours }, 'Memory open')));
+  }
+  const left = Math.max(0, Math.round((new Date(memory.until) - Date.now()) / 60000));
+  return h('section', { class: 'note-card note-green' }, h('b', {}, icon('lock-open', 16), 'Memory open'), h('p', {}, `${plural(memory.facts.length, 'fact')} only you can hear. Locks by itself in ${lasting(left)}.`),
+    button('Lock now', { mark: 'lock', onclick: doing(() => act('/owner/lock', {}, 'Locked')) }));
+}
+
+function awakeCard() {
+  const { awake, settings } = store.state;
+  const head = awake.held ? 'Awake day and night' : settings.awake ? 'Not held awake' : 'Sleeps when idle';
+  const text = awake.problem ? `The machine refused: ${awake.problem}` : awake.held ? 'Its machine stays on for you. Let it rest to save credit.' : 'It wakes for a message, and watches nothing while it sleeps.';
+  return h('section', { class: `note-card ${awake.held ? 'note-blue' : 'note-amber'}` }, h('b', {}, icon(awake.held ? 'activity' : 'moon', 16), head), h('p', {}, text),
+    button(settings.awake ? 'Let it rest' : 'Keep it awake', { look: settings.awake ? 'quiet' : 'main', mark: settings.awake ? 'moon' : 'zap', onclick: doing(() => set({ awake: !settings.awake }, settings.awake ? 'It may sleep now' : 'Awake from now on')) }));
+}
+
+$('brand').append(...brand(26));
+setInterval(() => refresh().catch((error) => (error instanceof SignedOut ? showGate() : console.warn(error.message))), REFRESH_MS);
+
+enter().catch((error) => (error instanceof SignedOut ? showGate() : toast(error.message, true)));
