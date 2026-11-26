@@ -23,7 +23,7 @@ export function profileForm() {
     if (!asked.length) throw new Error('Put in at least one');
     await Promise.all(asked.map(readOne));
   }) },
-  ...rows.flatMap((r) => [r.el, r.result]),
+  ...rows.map((r) => h('div', { class: 'read-row' }, r.el, r.result)),
   ready ? null : h('p', { class: 'soft' }, 'For LinkedIn and X, connect Apify in the Sprites dashboard. A reading costs a cent or two there.'),
   button('Read them', { look: 'main', mark: 'scan-search', type: 'submit', wide: true }));
 }

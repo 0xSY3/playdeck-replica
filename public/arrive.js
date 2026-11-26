@@ -9,27 +9,26 @@ export const hoursToOpen = () => Number(localStorage.getItem('hours') || 24);
 const setupCode = /^#setup=([\w-]+)$/.exec(location.hash)?.[1] ?? null;
 if (setupCode) history.replaceState(null, '', location.pathname);
 
-const PROMISES = [
-  ['message-square-reply', 'It answers while you are away', 'New issues and mail get a draft in your words.'],
-  ['hand', 'It asks before it acts', 'You decide what it does alone and what waits for you.'],
-  ['lock', 'Its memory opens with your passkey', 'Encrypted with a key made on this device.'],
-  ['receipt-text', 'Everything leaves a receipt', 'A chain where a changed line shows.'],
-];
+const REPO = 'https://github.com/0xSY3/playdeck-replica';
+const STEPS = ['You', 'Recovery key', 'Head start'];
 
 export function brand(size = 24) {
   return [h('img', { src: '/mark.svg', width: size, height: size, alt: '' }), h('span', { class: 'word' }, 'playdeck')];
 }
 
-function gate(...children) {
+const face = (look = '') => h('span', { class: `face-art ${look}` }, h('img', { src: '/face.svg', alt: '' }));
+const heading = (title, lede) => h('div', { class: 'gate-head' }, h('h1', {}, title), h('p', { class: 'soft' }, lede));
+const aside = (title, points) => h('aside', { class: 'card gate-aside' }, h('b', {}, title), h('ul', {}, ...points.map((point) => h('li', {}, icon('check', 16), point))));
+
+// Setup screens carry the steps across the top. The brand there is not a link: the setup code has already left the
+// address, so a reload would lose it.
+function gate(step, ...children) {
   $('app').hidden = true;
   $('gate').hidden = false;
-  $('gate').replaceChildren(
-    h('aside', { class: 'gate-side' },
-      h('p', { class: 'brand' }, brand(28)),
-      h('div', {}, h('h2', {}, 'A replica of you that works by your rules'), h('ul', { class: 'promises' }, ...PROMISES.map(([mark, head, text]) => h('li', {}, h('span', { class: 'promise-mark' }, icon(mark, 17)), h('div', {}, h('b', {}, head), h('p', {}, text))))))),
-    h('section', { class: 'gate-main' }, h('div', { class: 'gate-card' }, ...children)),
-  );
-  $('gate').querySelector('input')?.focus();
+  const top = step === null ? [] : [h('header', { class: 'gate-top' }, h('p', { class: 'brand' }, brand(24)),
+    h('ol', { class: 'gate-steps', 'aria-label': 'Setup' }, ...STEPS.map((label, at) => h('li', { class: at < step ? 'done' : null, 'aria-current': at === step ? 'step' : null }, label))))];
+  $('gate').replaceChildren(...top, h('main', { class: step === null ? 'gate-main gate-one' : 'gate-main' }, ...children));
+  $('gate').querySelector('input:not([type=checkbox])')?.focus();
 }
 
 let enter = async () => {};
@@ -42,11 +41,13 @@ export async function showGate() {
 }
 
 function showSignIn() {
-  gate(
-    h('h1', {}, 'Welcome back'),
-    h('p', { class: 'soft' }, 'One touch signs you in and, where your device allows it, opens the memory.'),
-    button('Sign in with my passkey', { look: 'main', mark: 'key-round', wide: true, onclick: doing(signIn) }),
-  );
+  gate(null,
+    h('section', { class: 'card gate-card' },
+      h('p', { class: 'brand' }, brand(24)),
+      heading('Welcome back', 'One touch signs you in. On most devices it opens the memory too.'),
+      button('Sign in with my passkey', { look: 'main go', mark: 'key-round', wide: true, onclick: doing(signIn) }),
+      h('div', { class: 'peek' }, face(), h('div', {}, h('b', {}, 'Your replica'), h('small', {}, 'Drafts wait here for your yes')), h('span', { class: 'chip chip-green' }, 'Asks before acting'))),
+    h('nav', { class: 'gate-links', 'aria-label': 'More' }, h('a', { href: '/demo' }, 'Try the demo'), h('a', { href: REPO }, 'Code')));
 }
 
 async function signIn() {
@@ -57,24 +58,36 @@ async function signIn() {
 }
 
 function showSetup() {
-  const code = field('Setup code', h('input', { name: 'code', autocomplete: 'off', required: true, spellcheck: 'false' }));
+  const code = setupCode ? null : field('Setup code', h('input', { name: 'code', autocomplete: 'off', required: true, spellcheck: 'false' }));
   const name = field('Your name', h('input', { name: 'name', autocomplete: 'name', required: true, maxlength: 60 }));
-  gate(
-    h('h1', {}, 'Make this replica yours'),
-    h('p', { class: 'soft' }, setupCode ? 'Your face, fingerprint or device PIN is all it takes. No account, no password, no wallet.' : 'If you came from the setup command, run it once more: signing in on the way drops the code it carries. Then your passkey becomes the only way in.'),
-    h('form', { class: 'stack', onsubmit: doing((event) => setUp(new FormData(event.target))) }, setupCode ? null : code, name, button('Create my passkey', { look: 'main', mark: 'key-round', type: 'submit', wide: true })),
-  );
+  gate(0,
+    heading('Make this replica yours.', setupCode
+      ? 'Your face, fingerprint or device PIN is all it takes. No account, no password.'
+      : 'If you came from the setup command, run it once more: signing in on the way drops the code it carries. Then your passkey becomes the only way in.'),
+    h('div', { class: 'gate-split' },
+      h('form', { class: 'card gate-you', onsubmit: doing((event) => setUp(new FormData(event.target))) },
+        face('face-big'),
+        h('div', { class: 'stack' }, code, name, button('Create my passkey', { look: 'main go', mark: 'key-round', type: 'submit', wide: true })),
+        h('p', { class: 'soft' }, 'Your device makes the passkey and keeps its secret half. Nothing to remember, nothing to type.')),
+      aside('What your passkey does', ['Signs you in with one touch', 'Opens the memory, which stays encrypted', 'Nobody else can make one for this replica'])));
+}
+
+function download(recovery) {
+  const link = h('a', { href: URL.createObjectURL(new Blob([`Playdeck replica recovery key\n\n${recovery}\n`], { type: 'text/plain' })), download: 'playdeck-recovery-key.txt' });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 // The key on screen, and a button that works only once the owner says it is kept.
 export function keyToKeep(key, label, finish) {
   const recovery = toRecovery(key);
-  const go = button(label, { look: 'main', wide: true, disabled: true, onclick: finish });
+  const go = button(label, { look: 'main go', disabled: true, onclick: finish });
   return [
-    h('p', { class: 'recovery' }, recovery),
-    button('Copy', { mark: 'copy', wide: true, onclick: doing(async () => { await navigator.clipboard.writeText(recovery); toast('Copied'); }) }),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: (event) => { go.disabled = !event.target.checked; } }), 'I have put it somewhere safe'),
-    go,
+    h('ol', { class: 'recovery', 'aria-label': 'Recovery key' }, ...recovery.split(' ').map((group) => h('li', {}, group))),
+    h('div', { class: 'pair' },
+      button('Copy', { mark: 'copy', onclick: doing(async () => { await navigator.clipboard.writeText(recovery); toast('Copied'); }) }),
+      button('Download', { mark: 'download', onclick: () => download(recovery) })),
+    h('div', { class: 'key-done' }, h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: (event) => { go.disabled = !event.target.checked; } }), 'I have put it somewhere safe'), go),
   ];
 }
 
@@ -85,27 +98,28 @@ async function setUp(form) {
   const { challenge } = await call('/owner/challenge');
   const key = newKey();
   const { made, wrapped } = await makePasskey({ challenge, name, key });
-  gate(
-    h('h1', {}, 'Write down your recovery key'),
-    h('p', { class: 'soft' }, wrapped
-      ? 'Your passkey opens the memory from now on. If you lose every device, this key is the only other way. Nobody can make it again, we keep no copy.'
+  gate(1,
+    heading('Keep your recovery key.', wrapped
+      ? 'If you lose every device, this key is the only other way in. Nobody can make it again, we keep no copy.'
       : 'This device signs you in but cannot hold the memory key, so you will paste this key to open the memory. Nobody can make it again, we keep no copy.'),
-    ...keyToKeep(key, 'Open my replica', doing(async () => {
-      await call('/owner/enroll', { code, name, challenge, made, wrapped, key: toUrl64(key) });
-      await showHeadStart();
-    })),
-  );
+    h('div', { class: 'gate-split' },
+      h('section', { class: 'card stack gate-key' }, ...keyToKeep(key, 'Continue', doing(async () => {
+        await call('/owner/enroll', { code, name, challenge, made, wrapped, key: toUrl64(key) });
+        await showHeadStart();
+      }))),
+      aside('Where to keep it', ['A password manager', 'Not in notes or chats', 'You can make a new one later, from Memory'])));
 }
 
 async function showHeadStart() {
   await load();
-  gate(
-    h('h1', {}, 'Give it a head start'),
-    h('p', { class: 'soft' }, 'Your own public pages, if you like. It reads them once, shows you what it found, and keeps only what you tick.'),
-    profileForm(),
-    button('Go to my replica', { wide: true, onclick: doing(() => enter()) }),
-  );
-  $('gate').querySelector('.gate-card').classList.add('gate-wide');
+  gate(2,
+    heading('Give it a head start.', 'Your own public pages, if you like. It reads them once and keeps only what you tick.'),
+    h('div', { class: 'gate-split' },
+      h('section', { class: 'card' }, profileForm()),
+      h('div', { class: 'stack gate-aside-end' },
+        aside('Only what you tick', ['Nothing is kept until you choose it', 'You can forget any fact later', 'Each fact keeps where it came from']),
+        button('Go to my replica', { look: 'main go', wide: true, onclick: doing(() => enter()) }),
+        h('p', { class: 'soft' }, 'You can do this later from Memory.'))));
 }
 
 // Opens the memory from inside: one touch, or the recovery key pasted.
