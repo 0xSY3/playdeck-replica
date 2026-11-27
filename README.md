@@ -11,8 +11,9 @@ screens are laid out were Playdeck's before the event, and the pages here were w
 
 ## Try it
 
-- https://playdeck-b6vx3.sprites.app/demo: the owner's pages with a made-up person, running in your browser. Nothing you
-  do there is sent.
+- https://playdeck-b6vx3.sprites.app/demo: the owner's pages with a made-up person, Alex, and a guided tour. The chat,
+  the public page, family dinner and the drafts are answered by the replica's real model from Alex's facts alone
+  (`src/demo-talk.js`); nothing of the real owner's is handed in, and nothing is posted.
 - https://playdeck-b6vx3.sprites.app: the first replica's public page. It takes messages only while its owner has opened
   it.
 - https://playdeck-b6vx3.sprites.app/e/noor-haddad, `/e/ines-valcourt`, `/e/aiyana-brooks`, `/e/juno-abara`: example
@@ -48,8 +49,11 @@ Because it has a computer of its own:
   heartbeat (`src/machine.js`, `src/sleep.js`). No paths, commands or settings of the machine are shown.
 - Save points: the whole machine is saved with a Sprites checkpoint before each act the owner approves, once a night,
   and before each deploy. Going back needs a fresh touch of the passkey, saves the present first, and is refused for a
-  save point older than the last new recovery key, which would bring the old key back. `scripts/deploy.sh` goes back by
-  itself when the new code does not start.
+  save point that would bring something taken away back to life: an old recovery key, an agent key or invite since taken
+  back, or a GitHub secret since replaced. `scripts/deploy.sh` goes back by itself when the new code does not start.
+- Wakes when GitHub calls: the Sprite may nap and cost nothing. A new issue or comment in a repository it looks after
+  makes GitHub call `/hooks/github`, and the call alone wakes the machine. It checks GitHub's signature over the body
+  (`src/hooks.js`), looks at once, drafts what it should, and the Machine page shows each wake and how long it slept.
 - Family dinner: one question, answered by today's replica and by its past selves, each from the facts that were open in
   its save point and are still open today (`src/dinner.js`).
 - Other replicas: the owner asks an example replica, or any replica by its address. Only the question is sent, and the
