@@ -17,7 +17,7 @@ function hello(hour) {
 
 // Said from the receipts and the memory, never from the model: the first thing the owner reads must be true.
 function summary() {
-  const { receipts, held, memory, settings, awake } = store.state;
+  const { receipts, held, memory, settings, awake, hook } = store.state;
   const recent = receipts.last.filter((r) => Date.now() - new Date(r.at) < DAY_MS).map(receiptWords);
   const alone = recent.filter((r) => r.chip === 'By your rule').length;
   const refused = recent.filter((r) => r.group === 'away').length;
@@ -27,7 +27,7 @@ function summary() {
     refused ? `I turned ${plural(refused, 'request')} away.` : null,
     held.length ? `${plural(held.length, 'draft')} ${held.length === 1 ? 'waits' : 'wait'} for your yes.` : 'Nothing waits for your yes.',
     memory.unlocked ? `I know ${plural(memory.facts.length, 'thing')} about you${sources.length ? `, from ${sources.slice(0, 3).join(', ').replace(/, ([^,]+)$/, ' and $1')}` : ''}.` : 'My memory is locked, so I hold drafts and learn nothing until you open it.',
-    settings.watching && settings.repos.length ? `I am watching ${plural(settings.repos.length, 'repository', 'repositories')}${awake.held ? ' day and night' : ' while I am awake'}.` : null,
+    settings.watching && settings.repos.length ? `I am watching ${plural(settings.repos.length, 'repository', 'repositories')}${awake.held ? ' day and night' : hook?.on ? ', and GitHub wakes me when someone writes there' : ' while I am awake'}.` : null,
   ].filter(Boolean).join(' ');
 }
 

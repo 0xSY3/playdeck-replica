@@ -8,6 +8,7 @@ import { Gate } from './gate.js';
 import { callConnector, listConnectors } from './gateway.js';
 import { Graph } from './graph.js';
 import { HeldLog } from './heldlog.js';
+import { GitHubHook } from './hooks.js';
 import { factHas, has } from './leaveout.js';
 import { Log } from './log.js';
 import { Machine, MachineError, SavePoints } from './machine.js';
@@ -120,6 +121,7 @@ export class Agent {
       now,
     });
     this.watch = new Watch({ github: this.github, replica: this.replica, config: this.config, seen: this.seen, now });
+    this.hook = new GitHubHook({ path: file('github-hook.json'), watch: this.watch, sleep: this.sleep, receipts: this.receipts, config: this.config, now });
     this.mailWatch = new MailWatch({ mail: this.mail, replica: this.replica, config: this.config, seen: this.seen, sealed: this.letters, now });
     if (!this.gate.rules.length && !this.receipts.log.records.length) this.gate.setRules(FIRST_RULES);
   }
@@ -314,6 +316,14 @@ export class Agent {
     return this.receipts.log.records.findLast((r) => kinds.includes(r.kind))?.at ?? null;
   }
 
+  // When the GitHub secret live at `at` was later replaced or turned off: going back would make it work again. A point
+  // from before any secret, or while the hook was off, only turns the hook off, which brings nothing back.
+  #hookChangedSince(at) {
+    const changes = this.receipts.log.records.filter((r) => r.kind === 'hook secret made' || r.kind === 'hook off');
+    const liveThen = changes.findLast((r) => r.at <= at)?.kind === 'hook secret made';
+    return liveThen ? changes.find((r) => r.at > at)?.at ?? null : null;
+  }
+
   // What going back to a point would bring back to life, if anything. Before the owner arrived the setup code still
   // worked; before a key, agent or invite was taken away, it still opened the door.
   #whyNotBack(at) {
@@ -321,6 +331,7 @@ export class Agent {
       [this.owner.record?.at, 'This is from before you became its owner'],
       [this.#lastReceipt('changed the key'), 'You made a new recovery key after this one'],
       [this.#lastReceipt('agent disconnected', 'uninvited'), 'You took away a key after this one'],
+      [this.#hookChangedSince(at), 'You changed GitHub\'s secret after this one'],
     ];
     return shut.find(([when]) => when && at < when)?.[1] ?? null;
   }

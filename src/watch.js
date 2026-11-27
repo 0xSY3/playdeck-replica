@@ -6,6 +6,8 @@ const THREAD_TAIL = 12;
 export class Watch {
   #me = null;
   #drafted = [];
+  #round = null;
+  #again = false;
 
   constructor({ github, replica, config, seen, now = () => new Date(), onNote = () => {} }) {
     Object.assign(this, { github, replica, config, seen, now, onNote });
@@ -13,7 +15,29 @@ export class Watch {
     this.last = null;
   }
 
-  async tick() {
+  // The timer and GitHub's calls both start looks. Two at once would draft the same issue twice, so a call during a
+  // look waits for it and asks for one more after: that look may have read the repository before the news came.
+  tick() {
+    if (this.#round) {
+      this.#again = true;
+      return this.#round;
+    }
+    this.#round = this.#rounds();
+    return this.#round;
+  }
+
+  async #rounds() {
+    try {
+      do {
+        this.#again = false;
+        await this.#look();
+      } while (this.#again);
+    } finally {
+      this.#round = null;
+    }
+  }
+
+  async #look() {
     const { repos, watching } = this.config.get();
     if (!watching || !repos.length) return;
     try {

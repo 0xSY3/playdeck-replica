@@ -4,6 +4,7 @@ import { extname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { httpsOrigin } from './abilities.js';
 import { Agent } from './agent.js';
+import { DemoTalk } from './demo-talk.js';
 import { Examples } from './examples.js';
 import { GatewayError } from './gateway.js';
 import { Jobs } from './jobs.js';
@@ -151,6 +152,7 @@ function ownerState(agent) {
     settings: { ...agent.config.get(), telegramChat: undefined, telegramPaired: agent.telegram.paired },
     awake: { held: agent.awake.held, problem: agent.awake.problem, up: Math.round(process.uptime()) },
     watch: { last: agent.watch.last, problem: agent.watch.problem },
+    hook: agent.hook.status(),
     mail: { last: agent.mailWatch.last, problem: agent.mailWatch.problem },
     telegram: { problem: agent.telegram.problem },
   };
@@ -250,6 +252,9 @@ const OWNER_ROUTES = {
   'POST /owner/ask-replica': ({ agent, body }) => agent.askReplica(body.to, body.question),
   'POST /owner/connect-agent': ({ agent, body }) => agent.connectHelper(said(body.name, 'the name', 40)),
   'POST /owner/disconnect-agent': ({ agent, body }) => agent.disconnectHelper(said(body.id, 'the connection', 20)),
+  'GET /owner/hook': ({ agent, request }) => ({ ...agent.hook.status(), url: `${siteOf(request).origin}/hooks/github` }),
+  'POST /owner/hook-secret': ({ agent }) => agent.hook.make(),
+  'POST /owner/hook-off': ({ agent }) => agent.hook.off(),
 };
 
 // These wait on the model or on a reader.
@@ -307,6 +312,27 @@ async function exampleRoute(request, response, { url, examples, limits }) {
 }
 // ---- End of example replicas ----
 
+// ---- The demo's talk ----
+// /demo/<kind> answers for Alex, the made-up person of /demo, with the model this replica's owner chose and Alex's facts
+// alone (src/demo-talk.js): nothing of the owner's is handed in. Strangers use it, so it has a pool of its own.
+// /demo/chat, /demo/visitor, /demo/dinner or /demo/learn
+const DEMO_PATH = /^\/demo\/(chat|visitor|dinner|learn)$/;
+
+async function demoRoute(request, response, { url, agent, demo, limits }) {
+  if (!demo || request.method !== 'POST') throw new Refused(404, 'not found');
+  checkSite(request);
+  const body = await readJson(request);
+  try {
+    limits.check(request.headers['fly-client-ip'] ?? request.headers['x-forwarded-for']?.split(',')[0] ?? request.socket.remoteAddress, agent.now().getTime(), 'demo');
+  } catch (error) {
+    // One line for both limits, the address's and the demo's own, since either can be the one reached.
+    if (error.status === 429) throw new Refused(429, 'That is a lot of questions for the demo just now. Try again in a few minutes.');
+    throw error;
+  }
+  return send(response, 200, await demo.answer(url.pathname.match(DEMO_PATH)[1], body));
+}
+// ---- End of the demo's talk ----
+
 // ---- The MCP door ----
 // The owner's own coding agents ask the replica about the owner and propose what they learn. They send no cookie, so a
 // connection key made on the Connections page is the only way in.
@@ -329,6 +355,17 @@ async function mcpRoute(request, response, { agent }) {
 }
 // ---- End of the MCP door ----
 
+// ---- GitHub wakes it ----
+// GitHub calls here when someone writes in a repository the replica looks after, and the call alone wakes a sleeping
+// Sprite (src/hooks.js). No browser sends it, so the signature over the body stands where the Origin check would.
+async function hookRoute(request, response, { agent }) {
+  if (request.method !== 'POST') return send(response, 405, { error: 'GitHub posts here' }, { Allow: 'POST' });
+  const { status, value, work } = await agent.hook.deliver(request);
+  send(response, status, value);
+  work?.().catch((error) => console.error(`after GitHub's call: ${error.message}`));
+}
+// ---- End of GitHub wakes it ----
+
 function serveFile(response, name) {
   const body = readFileSync(join(PUBLIC, name));
   response.writeHead(200, { ...HEADERS, 'Content-Type': TYPES[extname(name)], 'Cache-Control': 'no-cache' });
@@ -349,12 +386,14 @@ function sendJob(response, job) {
 // refuses would throw here while an error is being answered, which ends the process.
 const urlOf = (request) => new URL(`http://sprite${request.url.startsWith('/') ? request.url : '/'}`);
 
-async function route(request, response, { agent, limits, jobs, examples }) {
+async function route(request, response, { agent, limits, jobs, examples, demo }) {
   const url = urlOf(request);
   const name = `${request.method} ${url.pathname}`;
   if (request.method === 'GET' && Object.hasOwn(FILES, url.pathname)) return serveFile(response, FILES[url.pathname]);
   if (EXAMPLE_PATH.test(url.pathname)) return exampleRoute(request, response, { url, examples, limits });
+  if (DEMO_PATH.test(url.pathname)) return demoRoute(request, response, { url, agent, demo, limits });
   if (url.pathname === '/mcp') return mcpRoute(request, response, { agent });
+  if (url.pathname === '/hooks/github') return hookRoute(request, response, { agent });
   const isOwners = Object.hasOwn(OWNER_ROUTES, name) || name === 'POST /owner/sign-out' || name === 'GET /owner/job';
   if (!isOwners && !Object.hasOwn(OPEN_ROUTES, name)) throw new Refused(404, 'not found');
 
@@ -377,10 +416,10 @@ async function route(request, response, { agent, limits, jobs, examples }) {
   return send(response, 200, result ?? {});
 }
 
-export function makeServer(agent, { jobs = new Jobs(), examples = null } = {}) {
+export function makeServer(agent, { jobs = new Jobs(), examples = null, demo = null } = {}) {
   const limits = new Limits();
   const server = createServer((request, response) => {
-    route(request, response, { agent, limits, jobs, examples }).catch((error) => {
+    route(request, response, { agent, limits, jobs, examples, demo }).catch((error) => {
       const { pathname } = urlOf(request);
       const status = statusOf(error);
       if (status >= 500) console.error(`${request.method} ${pathname}: ${error.message}`);
@@ -401,5 +440,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const agent = new Agent({ dir, examples, machine: new Machine() });
   agent.start();
   const port = Number(process.env.PORT ?? DEFAULT_PORT);
-  makeServer(agent, { examples }).listen(port, () => console.log(`listening on ${port}`));
+  makeServer(agent, { examples, demo: new DemoTalk({ settings: () => agent.config.get() }) }).listen(port, () => console.log(`listening on ${port}`));
 }

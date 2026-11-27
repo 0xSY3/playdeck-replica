@@ -7,10 +7,20 @@ let to = '';
 let question = '';
 let heard = null;
 
-function readPeople() {
+// Each face is a file of its own, asked for only once its card is drawn, and the machine takes about half a second for
+// each: drawn at once, the cards showed empty circles for a second or more. So the list waits for its faces, though
+// never longer than FACES_MS; a face that fails to load leaves its circle empty and stops nothing.
+const FACES_MS = 3000;
+const withFaces = (list) => Promise.race([
+  Promise.allSettled(list.map(({ slug }) => Object.assign(new Image(), { src: `/people/${slug}.svg` }).decode())),
+  new Promise((resolve) => { setTimeout(resolve, FACES_MS); }),
+]).then(() => list);
+
+export function readPeople() {
   if (people || asking) return;
   asking = true;
   call('/examples')
+    .then(withFaces)
     .then((list) => { people = list; })
     .catch((error) => { people = { problem: error.message }; })
     .finally(() => { asking = false; store.changed(); });

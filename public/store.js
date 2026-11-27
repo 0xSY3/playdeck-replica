@@ -1,4 +1,4 @@
-import { call, h, plural, toast } from './ui.js';
+import { call, h, lasting, plural, toast } from './ui.js';
 
 // What the server last said, shared by every page. Pages read it; only load and act change it.
 export const store = { state: null, changed: () => {}, go: () => {} };
@@ -93,11 +93,20 @@ const KINDS = {
   'owner enrolled': 'You became the owner', 'forgot a fact': 'Forgot a fact', 'opened a fact': 'Opened a fact to anyone', 'closed a fact': 'Closed a fact', 'read a profile': 'Read a profile',
   'kept from a profile': 'Kept from a profile', 'not learned': 'Not learned', 'not told': 'Could not reach you', 'changed the key': 'New recovery key',
   saved: 'Saved its computer', 'not saved': 'Could not save', 'agent connected': 'Connected an agent', 'agent disconnected': 'Disconnected an agent', 'agent asked': 'An agent asked', uninvited: 'Took back an invite',
+  'woke for': 'Woken by GitHub', 'hook secret made': 'New secret for GitHub', 'hook off': 'GitHub may not wake it',
 };
-const YOURS = new Set(['declined', 'rules', 'unlocked', 'owner signed in', 'owner enrolled', 'forgot a fact', 'opened a fact', 'closed a fact', 'read a profile', 'kept from a profile', 'changed the key', 'agent connected', 'agent disconnected', 'uninvited']);
+const YOURS = new Set(['declined', 'rules', 'unlocked', 'owner signed in', 'owner enrolled', 'forgot a fact', 'opened a fact', 'closed a fact', 'read a profile', 'kept from a profile', 'changed the key', 'agent connected', 'agent disconnected', 'uninvited', 'hook secret made', 'hook off']);
 const TONES = { done: 'green', held: 'amber', refused: 'red', declined: 'red', failed: 'red', 'not told': 'red', 'not learned': 'amber', 'not saved': 'amber' };
 
 const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// A call from GitHub, and how long it had slept before it: "Woke for acme/site#41", "after 3 h 12 min asleep".
+export function wakeWords({ repo, event, number, asleepFor }) {
+  return {
+    what: event === 'ping' ? `GitHub said hello from ${repo}` : `Woke for ${repo}#${number}`,
+    slept: asleepFor > 0 ? `after ${lasting(Math.round(asleepFor / 60))} asleep` : 'already awake',
+  };
+}
 
 export function receiptWords(receipt) {
   const { kind, detail = {} } = receipt;
@@ -113,13 +122,14 @@ export function receiptWords(receipt) {
     'agent connected': `Connected ${detail.name}`,
     'agent disconnected': `Disconnected ${detail.name}`,
     'agent asked': `${detail.name} asked about you`,
+    'woke for': `${wakeWords(detail).what}, ${wakeWords(detail).slept}`,
   }[kind];
   return {
     text: said ?? (detail.what ? upper(detail.what) : KINDS[kind] ?? kind),
     chip: kind === 'done' ? (byYou ? 'You approved' : detail.actor === 'owner' ? 'You asked' : 'By your rule') : TONES[kind] ? KINDS[kind] : byYou ? 'You' : 'Itself',
     tone: TONES[kind] ?? '',
     group: isRefused ? 'away' : byYou ? 'you' : 'rules',
-    app: appOf(detail),
-    mark: { unlocked: 'lock-open', rules: 'shield-check', 'owner enrolled': 'user', 'owner signed in': 'key-round', 'changed the key': 'key-round', 'read a profile': 'scan-search', 'kept from a profile': 'brain', 'forgot a fact': 'trash', 'opened a fact': 'globe', 'closed a fact': 'lock', declined: 'x', refused: 'shield-check', held: 'inbox', failed: 'x', saved: 'save', 'not saved': 'save', 'agent connected': 'bot', 'agent disconnected': 'bot', 'agent asked': 'bot' }[kind] ?? 'check',
+    app: kind === 'woke for' ? 'github' : appOf(detail),
+    mark: { 'woke for': 'alarm-clock', 'hook secret made': 'key-round', 'hook off': 'moon', unlocked: 'lock-open', rules: 'shield-check', 'owner enrolled': 'user', 'owner signed in': 'key-round', 'changed the key': 'key-round', 'read a profile': 'scan-search', 'kept from a profile': 'brain', 'forgot a fact': 'trash', 'opened a fact': 'globe', 'closed a fact': 'lock', declined: 'x', refused: 'shield-check', held: 'inbox', failed: 'x', saved: 'save', 'not saved': 'save', 'agent connected': 'bot', 'agent disconnected': 'bot', 'agent asked': 'bot' }[kind] ?? 'check',
   };
 }

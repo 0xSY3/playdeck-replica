@@ -135,6 +135,30 @@ test('a key taken away stays away: older save points are shut', async () => {
   assert.equal(points.find((p) => p.id === after.id).blocked, undefined);
 });
 
+test('a replaced GitHub secret stays dead: only points where it was live are shut', async () => {
+  const shared = { at: new Date('2026-11-25T10:00:00Z') };
+  const fake = sprite(shared);
+  const { agent, enroll, clock } = world({ machine: fake.machine });
+  Object.defineProperty(shared, 'at', { get: () => clock.at });
+  enroll();
+  clock.at = new Date('2026-11-25T11:00:00Z');
+  const noSecret = await agent.saveNow('Saved by you');
+  clock.at = new Date('2026-11-25T11:30:00Z');
+  agent.hook.make();
+  clock.at = new Date('2026-11-25T12:00:00Z');
+  const liveSecret = await agent.saveNow('Saved by you');
+  clock.at = new Date('2026-11-25T12:30:00Z');
+  agent.hook.make();
+  clock.at = new Date('2026-11-25T13:00:00Z');
+  const newSecret = await agent.saveNow('Saved by you');
+  const { points } = await agent.savesView();
+  const blocked = (point) => points.find((p) => p.id === point.id).blocked;
+  // Going back there only turns the hook off, which brings nothing back.
+  assert.equal(blocked(noSecret), undefined);
+  assert.match(blocked(liveSecret), /GitHub's secret/);
+  assert.equal(blocked(newSecret), undefined);
+});
+
 test('going back on a machine with no Sprite says so before it spends the passkey', async () => {
   const { agent, enroll } = world();
   const { passkey } = enroll();

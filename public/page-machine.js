@@ -1,6 +1,6 @@
 import { titleOf } from './page-saves.js';
-import { apps, store } from './store.js';
-import { at, blank, button, call, h, icon, lasting, logo, plural, svg } from './ui.js';
+import { act, apps, load, store, wakeWords } from './store.js';
+import { at, blank, button, call, doing, h, icon, lasting, logo, plural, svg, toast } from './ui.js';
 
 const DAY_MS = 86_400_000;
 const DAYS = 7;
@@ -9,6 +9,10 @@ const FRESH_MS = 30_000;
 
 let machine = null;
 let asking = false;
+// The secret for GitHub is on screen once, right after it is made; after that only GitHub and the machine have it.
+let shownSecret = null;
+// 'new' or 'off' while the owner is asked to confirm: either one stops the webhook already set up on GitHub.
+let hookSure = null;
 
 export function readMachine({ force = false } = {}) {
   if (asking || (!force && machine && Date.now() - machine.seen < FRESH_MS)) return;
@@ -94,6 +98,75 @@ function hero({ name, url, version, up }) {
     h('ul', { class: 'machine-facts' }, ...facts.map(([mark, text]) => h('li', {}, icon(mark, 16), text))));
 }
 
+const copy = (label, text) => button(label, { mark: 'copy', onclick: doing(async () => { await navigator.clipboard.writeText(text); toast('Copied'); }) });
+
+// What goes into the form at GitHub: the repository's Settings, Webhooks, Add webhook.
+const steps = (address, secret) => h('dl', { class: 'hook-steps' },
+  h('dt', {}, 'Payload URL'), h('dd', {}, h('code', {}, address)),
+  h('dt', {}, 'Content type'), h('dd', {}, h('code', {}, 'application/json')),
+  h('dt', {}, 'Secret'), h('dd', {}, secret),
+  h('dt', {}, 'Events'), h('dd', {}, 'Let me select: Issues, Issue comments'));
+
+function hookSetup({ on, since }, address) {
+  const make = doing(async () => {
+    hookSure = null;
+    shownSecret = (await call('/owner/hook-secret', {})).secret;
+    await load();
+    store.changed();
+  });
+  if (shownSecret) {
+    return h('div', { class: 'key-once' },
+      h('p', {}, h('b', {}, 'Add a webhook in each repository\'s settings on GitHub.'), ' The secret is shown this once; a lost one is replaced, not shown again.'),
+      steps(address, h('code', { class: 'hook-secret' }, shownSecret)),
+      h('div', { class: 'row' }, copy('Copy secret', shownSecret), copy('Copy URL', address), button('Done', { look: 'plain', onclick: () => { shownSecret = null; store.changed(); } })));
+  }
+  // GitHub's calls about issues are let go while nothing is watched.
+  const { watching, repos } = store.state.settings;
+  const note = watching && repos.length ? null : h('p', { class: 'hook-note' }, icon('eye', 14), 'It looks only at the repositories listed on ', button('Connections', { look: 'linky', onclick: () => store.go('apps') }), ', while Watch them is on.');
+  if (!on) {
+    return h('div', { class: 'hook-off' },
+      h('p', {}, 'Asleep it spends no credit, but it sees nothing new until something wakes it. Give GitHub a secret, and each new issue or comment wakes it at once.'),
+      note,
+      h('div', { class: 'row' }, button('Make a secret', { look: 'main', mark: 'key-round', onclick: make })));
+  }
+  const ask = (which) => () => { hookSure = which; store.changed(); };
+  const turnOff = doing(async () => {
+    hookSure = null;
+    await act('/owner/hook-off', {}, 'GitHub can no longer wake it');
+  });
+  const sure = hookSure && h('div', { class: 'hook-sure' },
+    h('p', {}, hookSure === 'new'
+      ? 'The webhooks on GitHub stop working until you paste the new secret into each of them.'
+      : 'GitHub\'s calls will be refused, and it sees new issues only while it is awake.'),
+    h('div', { class: 'row' },
+      button(hookSure === 'new' ? 'Make a new secret' : 'Turn off', { look: 'main', onclick: hookSure === 'new' ? make : turnOff }),
+      button('Keep it', { look: 'plain', onclick: ask(null) })));
+  return h('div', { class: 'hook-on' },
+    steps(address, `Made ${at(since)}, shown once`),
+    note,
+    sure || h('div', { class: 'row' }, copy('Copy URL', address), button('New secret', { mark: 'key-round', onclick: ask('new') }), button('Turn off', { look: 'plain', onclick: ask('off') })));
+}
+
+function wakeList(wakes) {
+  return h('div', { class: 'hook-wakes' }, h('h3', {}, 'Last wakes'),
+    wakes.length ? h('ul', {}, ...wakes.map((wake) => {
+      const { what, slept } = wakeWords(wake);
+      return h('li', {}, h('span', { class: 'app-face' }, logo('github', 16)), h('div', {}, h('b', {}, what), h('small', {}, `${at(wake.at)}, ${slept}`)));
+    })) : h('p', { class: 'soft' }, 'No call from GitHub yet.'));
+}
+
+// The Sprite pattern itself: asleep it costs nothing, and a request to its address wakes it.
+function wakeCard() {
+  const { hook } = store.state;
+  // The made-up owner of /demo has no hook until the demo's state gives it one.
+  if (!hook) return null;
+  return h('section', { class: 'card hook-card' },
+    h('header', {}, h('span', { class: 'hook-mark' }, icon('alarm-clock', 18)),
+      h('div', {}, h('h2', {}, 'Wakes when GitHub calls'), h('small', {}, 'Someone opens an issue or comments, GitHub calls this address, the Sprite wakes on the call, drafts a reply and naps again.')),
+      h('span', { class: `chip ${hook.on ? 'chip-green' : ''}` }, hook.on ? 'On' : 'Off')),
+    h('div', { class: 'hook-body' }, hookSetup(hook, `${location.origin}/hooks/github`), wakeList(hook.wakes)));
+}
+
 function services(list) {
   if (!list) return unsaid('Services');
   return h('section', { class: 'card' }, h('h2', {}, 'Services'),
@@ -126,6 +199,7 @@ export function drawMachine() {
   if (!machine.available) return blank('server', 'Only on a Sprite', 'This copy is not running on a Fly.io Sprite, so there is no machine to show.');
   return h('div', { class: 'wide-column machine' },
     hero(machine),
+    wakeCard(),
     h('div', { class: 'machine-grid' }, services(machine.services), ring('Disk', machine.disk, 'green'), ring('Memory', machine.memory, 'violet')),
     h('div', { class: 'machine-grid machine-grid-low' }, diary(machine.sleep), saves(machine.saves), reach()),
     h('p', { class: 'soft machine-foot' }, `Looked ${at(new Date(machine.seen).toISOString())}. ${machine.services ? `${plural(machine.services.length, 'service')} on one computer` : 'One computer'} that is yours alone.`));

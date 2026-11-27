@@ -171,7 +171,11 @@ function memoryCard() {
 function awakeCard() {
   const { awake, settings } = store.state;
   const head = awake.held ? 'Awake day and night' : settings.awake ? 'Not held awake' : 'Sleeps when idle';
-  const text = awake.problem ? `The machine refused: ${awake.problem}` : awake.held ? 'Its machine stays on for you. Let it rest to save credit.' : 'It wakes for a message, and watches nothing while it sleeps.';
+  // Once GitHub may wake it, resting loses nothing. The demo's made-up owner may have no hook at all.
+  const isWoken = Boolean(store.state.hook?.on);
+  const text = awake.problem ? `The machine refused: ${awake.problem}`
+    : awake.held ? `Its machine stays on for you. ${isWoken ? 'Let it rest: asleep it spends no credit, and GitHub still wakes it.' : 'Let it rest to save credit, and set GitHub to wake it on the Machine page.'}`
+      : isWoken ? 'It wakes for a message, and when GitHub calls about a new issue or comment.' : 'It wakes for a message, and watches nothing while it sleeps.';
   return h('section', { class: `note-card ${awake.held ? 'note-blue' : 'note-amber'}` }, h('b', {}, icon(awake.held ? 'activity' : 'moon', 16), head), h('p', {}, text),
     button(settings.awake ? 'Let it rest' : 'Keep it awake', { look: settings.awake ? 'quiet' : 'main', mark: settings.awake ? 'moon' : 'zap', onclick: doing(() => set({ awake: !settings.awake }, settings.awake ? 'It may sleep now' : 'Awake from now on')) }));
 }
