@@ -88,3 +88,20 @@ test('a key of another kind is refused', () => {
     assert.throws(() => agent.owner.addPasskey({ made: bad, challenge: agent.owner.challenge() }), (error) => error instanceof PasskeyError || error instanceof TypeError);
   }
 });
+
+test('an example has a name and no way in, and never takes a real owner\'s place', () => {
+  const { agent, dir } = world();
+  agent.owner.nameExample('Ines Valcourt');
+  const { name, example } = agent.owner.record;
+  assert.deepEqual({ name, example, passkeys: agent.owner.passkeys.length }, { name: 'Ines Valcourt', example: true, passkeys: 0 });
+  assert.equal(existsSync(join(dir, 'setup-code')), false);
+  assert.throws(() => agent.owner.checkCode('anything'), /already has an owner/);
+  assert.throws(() => agent.owner.signIn(device().answer(agent.owner.challenge())), SignInError);
+  const records = agent.owner.log.records;
+  agent.owner.nameExample('Ines Valcourt');
+  assert.equal(agent.owner.log.records, records);
+  const real = world();
+  real.enroll();
+  assert.throws(() => real.agent.owner.nameExample('Someone'), SignInError);
+  assert.equal(real.agent.owner.record.name, 'Alex');
+});

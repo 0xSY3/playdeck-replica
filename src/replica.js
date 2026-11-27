@@ -1,6 +1,7 @@
 import { abilityNamed, toolsFor } from './abilities.js';
 import { factHas } from './leaveout.js';
 import { LockedError } from './sealed.js';
+import { spelledOut } from './when.js';
 
 const MAX_STEPS = 6;
 const MAX_FACTS = 60;
@@ -8,7 +9,7 @@ const MAX_LEARNED = 6;
 const FACT_CHARS = 160;
 // Relation for what the owner's edits teach about how to write. These reach drafts; other facts of the owner's do not.
 export const STYLE = 'when writing';
-const OWN_TOOLS = ['github.comment', 'github.open_issue', 'slack.post', 'reminder.set'];
+const OWN_TOOLS = ['github.comment', 'github.open_issue', 'slack.post', 'reminder.set', 'replica.ask'];
 const MAIL_TOOLS = ['mail.find', 'mail.write'];
 const VISITOR_TOOLS = ['note.leave'];
 
@@ -27,8 +28,8 @@ export class Replica {
 
   #who() {
     const name = this.owner()?.name ?? 'the owner';
-    const about = this.config.get().about;
-    return `You are the replica of ${name}: you stand in for them while they are away.${about ? ` About them, in their own words: ${about}` : ''} The time is ${this.now().toISOString()}.`;
+    const { about, timeZone } = this.config.get();
+    return `You are the replica of ${name}: you stand in for them while they are away.${about ? ` About them, in their own words: ${about}` : ''} For ${name} it is now ${spelledOut(this.now(), timeZone)}; count "today" and "tomorrow" from that, and write times with that offset.`;
   }
 
   #fromMine(pick) {
@@ -164,6 +165,19 @@ export class Replica {
     const clean = this.abilities.answer.check({ thread, reply: reply || 'I have nothing to say to that.' });
     const done = await this.gate.request({ actor, action: 'answer', params: clean, about: `${name}: ${short(text)}` });
     return { ...done, did };
+  }
+
+  // One of the owner's own software agents asks, through the MCP door. It hears what anyone may hear and, while the memory
+  // is open, how the owner writes; the rest of the memory stays out, since what such an agent reads can steer it.
+  async forAgent({ name, text }) {
+    const system = [
+      this.#who(),
+      `${name}, a software agent working for your owner, is asking about them so it can work their way. Answer in a few plain sentences from what you know below and nothing else. If it is not there, say you do not know. Never give out anything secret, and promise nothing.`,
+      FENCE_RULE,
+      this.#memory(text, { style: true }),
+    ].join('\n\n');
+    const { text: reply } = await this.model.chat({ messages: [{ role: 'system', content: system }, { role: 'user', content: fenced(text) }] });
+    return reply || 'I have nothing to say to that.';
   }
 
   // A new message in a repository the owner listed. The draft meets the gate like everything else, so it waits for the

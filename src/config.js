@@ -23,6 +23,10 @@ export const DEFAULTS = {
   includeOwn: false,
   awake: false,
   door: false,
+  // Other replicas' addresses the owner may ask questions of, each an https origin.
+  peers: [],
+  // The owner's zone, from their browser, so "tomorrow" is their tomorrow.
+  timeZone: 'UTC',
 };
 
 // Settings, no secrets.

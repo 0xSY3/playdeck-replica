@@ -48,9 +48,9 @@ export const families = Object.entries(FAMILIES);
 
 export const actionName = (action) => FAMILIES[action] ?? store.state.abilities.find((a) => a.name === action)?.title ?? action;
 
-// Who wrote on GitHub, without the prefix.
-export const person = (actor) => (actor === 'owner' ? 'You' : actor === 'visitor' ? 'A visitor' : actor === 'mail' ? 'Someone by mail' : actor === 'reminder' ? 'Your reminder' : actor.replace(/^github:/, ''));
-export const place = (actor) => (actor.startsWith('github:') ? 'on GitHub' : actor === 'mail' ? 'in your inbox' : actor === 'reminder' ? '' : 'on your public page');
+// Who it was, without the github: or agent: in front.
+export const person = (actor) => (actor === 'owner' ? 'You' : actor === 'visitor' ? 'A visitor' : actor === 'mail' ? 'Someone by mail' : actor === 'reminder' ? 'Your reminder' : actor.replace(/^(github|agent):/, ''));
+export const place = (actor) => (actor.startsWith('github:') ? 'on GitHub' : actor.startsWith('agent:') ? 'while working for you' : actor === 'mail' ? 'in your inbox' : actor === 'reminder' ? '' : 'on your public page');
 export const by = (actor) => (actor === 'owner' ? 'You, in your talk' : `${person(actor)} ${place(actor)}`.trim());
 
 export function appOf({ actor = '', action = '' } = {}) {
@@ -92,9 +92,10 @@ const KINDS = {
   done: 'Done', held: 'Asked you', refused: 'Turned away', declined: 'You said no', failed: 'Did not work', rules: 'Rules changed', unlocked: 'Memory opened', 'owner signed in': 'You signed in',
   'owner enrolled': 'You became the owner', 'forgot a fact': 'Forgot a fact', 'opened a fact': 'Opened a fact to anyone', 'closed a fact': 'Closed a fact', 'read a profile': 'Read a profile',
   'kept from a profile': 'Kept from a profile', 'not learned': 'Not learned', 'not told': 'Could not reach you', 'changed the key': 'New recovery key',
+  saved: 'Saved its computer', 'not saved': 'Could not save', 'agent connected': 'Connected an agent', 'agent disconnected': 'Disconnected an agent', 'agent asked': 'An agent asked', uninvited: 'Took back an invite',
 };
-const YOURS = new Set(['declined', 'rules', 'unlocked', 'owner signed in', 'owner enrolled', 'forgot a fact', 'opened a fact', 'closed a fact', 'read a profile', 'kept from a profile', 'changed the key']);
-const TONES = { done: 'green', held: 'amber', refused: 'red', declined: 'red', failed: 'red', 'not told': 'red', 'not learned': 'amber' };
+const YOURS = new Set(['declined', 'rules', 'unlocked', 'owner signed in', 'owner enrolled', 'forgot a fact', 'opened a fact', 'closed a fact', 'read a profile', 'kept from a profile', 'changed the key', 'agent connected', 'agent disconnected', 'uninvited']);
+const TONES = { done: 'green', held: 'amber', refused: 'red', declined: 'red', failed: 'red', 'not told': 'red', 'not learned': 'amber', 'not saved': 'amber' };
 
 const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -107,6 +108,11 @@ export function receiptWords(receipt) {
     'kept from a profile': `Kept ${plural(detail.kept, 'fact')} from ${detail.what}`,
     declined: `You said no to "${actionName(detail.action ?? '')}" for ${person(detail.actor ?? 'visitor')}`,
     rules: `Rules changed, ${plural((detail.rules ?? []).length, 'rule')} now`,
+    saved: `Save point ${detail.id}: ${detail.comment}`,
+    'not saved': `No save point this time: ${detail.why}`,
+    'agent connected': `Connected ${detail.name}`,
+    'agent disconnected': `Disconnected ${detail.name}`,
+    'agent asked': `${detail.name} asked about you`,
   }[kind];
   return {
     text: said ?? (detail.what ? upper(detail.what) : KINDS[kind] ?? kind),
@@ -114,6 +120,6 @@ export function receiptWords(receipt) {
     tone: TONES[kind] ?? '',
     group: isRefused ? 'away' : byYou ? 'you' : 'rules',
     app: appOf(detail),
-    mark: { unlocked: 'lock-open', rules: 'shield-check', 'owner enrolled': 'user', 'owner signed in': 'key-round', 'changed the key': 'key-round', 'read a profile': 'scan-search', 'kept from a profile': 'brain', 'forgot a fact': 'trash', 'opened a fact': 'globe', 'closed a fact': 'lock', declined: 'x', refused: 'shield-check', held: 'inbox', failed: 'x' }[kind] ?? 'check',
+    mark: { unlocked: 'lock-open', rules: 'shield-check', 'owner enrolled': 'user', 'owner signed in': 'key-round', 'changed the key': 'key-round', 'read a profile': 'scan-search', 'kept from a profile': 'brain', 'forgot a fact': 'trash', 'opened a fact': 'globe', 'closed a fact': 'lock', declined: 'x', refused: 'shield-check', held: 'inbox', failed: 'x', saved: 'save', 'not saved': 'save', 'agent connected': 'bot', 'agent disconnected': 'bot', 'agent asked': 'bot' }[kind] ?? 'check',
   };
 }

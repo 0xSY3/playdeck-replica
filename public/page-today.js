@@ -1,7 +1,7 @@
 import { heldCard } from './page-needs.js';
 import { drawGraph } from './graph.js';
 import { apps, choiceOf, hasApp, load, receiptWords, sentence, set, store } from './store.js';
-import { SignedOut, button, call, doing, h, icon, logo, plural } from './ui.js';
+import { SignedOut, button, call, doing, h, icon, lasting, logo, plural } from './ui.js';
 
 const DAY_MS = 86_400_000;
 const chat = [];
@@ -29,6 +29,20 @@ function summary() {
     memory.unlocked ? `I know ${plural(memory.facts.length, 'thing')} about you${sources.length ? `, from ${sources.slice(0, 3).join(', ').replace(/, ([^,]+)$/, ' and $1')}` : ''}.` : 'My memory is locked, so I hold drafts and learn nothing until you open it.',
     settings.watching && settings.repos.length ? `I am watching ${plural(settings.repos.length, 'repository', 'repositories')}${awake.held ? ' day and night' : ' while I am awake'}.` : null,
   ].filter(Boolean).join(' ');
+}
+
+const stat = (tone, mark, label, value, go) => h('button', { type: 'button', class: `stat-card stat-${tone}`, onclick: go },
+  h('span', { class: 'stat-mark' }, icon(mark, 18)), h('small', {}, label), h('b', {}, String(value)));
+
+// Counted by the server from the receipts and the heartbeat, like the summary: numbers the owner can check.
+function stats() {
+  const { held, memory, open, week, sleep } = store.state;
+  const since = sleep?.awakeSince ? Math.floor((Date.now() - new Date(sleep.awakeSince)) / 60000) : null;
+  return h('div', { class: 'stats' },
+    stat('blue', 'message-circle', 'Answered this week', week?.answered ?? 0, () => store.go('receipts')),
+    stat('amber', 'zap', 'Waiting for your yes', held.length, () => store.go('needs')),
+    memory.unlocked ? stat('violet', 'layers', 'Facts it knows', memory.facts.length + open.length, () => store.go('memory')) : stat('violet', 'globe', 'Facts anyone may hear', open.length, () => store.go('memory')),
+    stat('green', 'activity', 'Awake for', since === null ? 'Not yet known' : lasting(since), () => store.go('machine')));
 }
 
 function cards(send, start) {
@@ -94,7 +108,7 @@ export function drawToday() {
   box.value = typed;
   const list = h('div', { class: 'talk', 'data-keep': 'talk', 'aria-live': 'polite' });
   const toEnd = () => requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
-  const redraw = () => list.replaceChildren(h('div', { class: 'talk-in' }, opening(), ...chat.map(drawTurn)));
+  const redraw = () => list.replaceChildren(h('div', { class: 'talk-in' }, chat.length ? null : stats(), opening(), ...chat.map(drawTurn)));
 
   async function send(text) {
     if (working) return;

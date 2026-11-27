@@ -62,7 +62,9 @@ export class Owner {
   #checkChallenge(value) {
     const bytes = Buffer.from(String(value ?? ''), 'base64url');
     const plain = bytes.subarray(0, PLAIN_BYTES);
-    const isOurs = bytes.length === CHALLENGE_BYTES && timingSafeEqual(bytes.subarray(PLAIN_BYTES), this.#mark(plain));
+    // The decoder lets padding and spare bits pass, so one challenge has many spellings. Only the one we gave counts,
+    // or an answer already spent could come back under another spelling.
+    const isOurs = bytes.toString('base64url') === value && bytes.length === CHALLENGE_BYTES && timingSafeEqual(bytes.subarray(PLAIN_BYTES), this.#mark(plain));
     if (!isOurs || plain.readUIntBE(RANDOM_BYTES, 6) < this.now().getTime() || this.#answered.has(value)) throw new SignInError('that took too long, try again');
     return value;
   }
@@ -94,6 +96,14 @@ export class Owner {
     return this.#open();
   }
 
+  // An example replica's made-up owner: a name for its page and no passkey, so nobody can sign in as it. With an owner
+  // written down no setup code is made either, and the one made before it is removed.
+  nameExample(name) {
+    if (this.record && !this.record.example) throw new SignInError('this replica has a real owner');
+    if (this.record?.name !== name) this.log.rewrite([{ kind: 'owner', name, example: true, at: this.now().toISOString() }]);
+    rmSync(this.codePath, { force: true });
+  }
+
   // For someone already signed in.
   addPasskey({ made, challenge, wrapped }) {
     const passkey = checkNewPasskey(made, { challenge: this.#checkChallenge(challenge), ...this.record });
@@ -107,7 +117,17 @@ export class Owner {
     this.log.rewrite(this.log.records.map((r) => (r.kind === 'passkey' ? { ...r, wrapped: r.id === id ? wrapped : null } : r)));
   }
 
-  signIn({ id, challenge, ...answer }) {
+  signIn(answer) {
+    this.#verify(answer);
+    return this.#open();
+  }
+
+  // A fresh touch of the passkey for one grave act, on top of being signed in. It opens no new session.
+  confirm(answer) {
+    this.#verify(answer ?? {});
+  }
+
+  #verify({ id, challenge, ...answer }) {
     const passkey = this.passkeys.find((p) => p.id === id);
     const asked = this.#checkChallenge(challenge);
     if (!passkey) throw new SignInError('that passkey is not known here');
@@ -120,7 +140,6 @@ export class Owner {
     }
     this.#spend(asked);
     if (counter !== passkey.counter) this.log.rewrite(this.log.records.map((r) => (r === passkey ? { ...r, counter } : r)));
-    return this.#open();
   }
 
   #open() {

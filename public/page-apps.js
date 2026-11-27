@@ -1,7 +1,9 @@
-import { act, apps, hasApp, set, store } from './store.js';
+import { act, apps, hasApp, load, set, store } from './store.js';
 import { at, button, call, choices, doing, field, h, icon, logo, toggle } from './ui.js';
 
 let pairCode = null;
+// A connection key is on screen once, right after it is made; the machine keeps only its hash.
+let shownKey = null;
 
 const line = (text) => h('p', { class: 'soft' }, text);
 
@@ -51,9 +53,34 @@ function gmail() {
   const account = h('input', { placeholder: 'ca_…', maxlength: 43, 'aria-label': 'Connected account', spellcheck: 'false' });
   account.value = settings.mailAccount;
   return appCard('gmail', on && Boolean(settings.mailAccount), on ? (settings.mailAccount ? 'Connected' : 'Choose an account') : 'Not connected',
-    on ? h('form', { class: 'row', onsubmit: doing(() => set({ mailAccount: account.value.trim() })) }, account, button('Save account', { type: 'submit' })) : line('Connect Composio in the Sprites dashboard. It holds your Google sign-in; this machine never does.'),
+    on ? h('form', { class: 'row', onsubmit: doing(() => set({ mailAccount: account.value.trim() })) }, account, button('Save account', { type: 'submit' })) : line('Connect the mail connector in the Sprites dashboard. It holds your Google sign-in; this machine never does.'),
     settings.mailAccount ? toggle('Draft replies to people', settings.watchingMail, (watchingMail) => set({ watchingMail }, watchingMail ? 'Watching' : 'Stopped'), 'Only while your memory is open. Nothing is sent without your yes.') : null,
     settings.watchingMail ? h('p', { class: `status ${mail.problem ? 'status-bad' : ''}` }, icon(mail.problem ? 'circle-dot' : 'eye', 14), mail.problem ? `Not now: ${mail.problem}` : `Last look ${mail.last ? at(mail.last) : 'soon'}`) : null);
+}
+
+function setupFor(key) {
+  return JSON.stringify({ mcpServers: { playdeck: { url: `${location.origin}/mcp`, headers: { Authorization: `Bearer ${key}` } } } }, null, 2);
+}
+
+function agents() {
+  const { helpers } = store.state;
+  const name = h('input', { placeholder: 'Cursor', maxlength: 40, 'aria-label': 'Which agent', required: true });
+  const connect = doing(async () => {
+    shownKey = await call('/owner/connect-agent', { name: name.value.trim() });
+    await load();
+    store.changed();
+  });
+  return h('section', { class: 'card app-card agents-card' },
+    h('header', {}, h('span', { class: 'tile' }, icon('bot', 22)), h('div', {}, h('b', {}, 'Your coding agents'), h('small', {}, 'Cursor, Codex or any MCP client asks it about you before it guesses')),
+      h('span', { class: `chip ${helpers.length ? 'chip-green' : ''}` }, helpers.length ? `${helpers.length} connected` : 'None yet')),
+    helpers.length ? h('ul', { class: 'agents-list' }, ...helpers.map((helper) => h('li', {}, h('span', { class: 'app-face' }, icon('bot', 16)), h('div', {}, h('b', {}, helper.name), h('small', {}, `Connected ${at(helper.at)}`)),
+      button('Disconnect', { look: 'plain', onclick: doing(() => act('/owner/disconnect-agent', { id: helper.id }, `${helper.name} disconnected`)) })))) : null,
+    shownKey ? h('div', { class: 'key-once' },
+      h('p', {}, h('b', {}, `Add this to ${shownKey.name}'s MCP settings.`), ' It is shown this once; the machine keeps only a fingerprint of it.'),
+      h('pre', {}, setupFor(shownKey.key)),
+      h('div', { class: 'row' }, button('Copy', { mark: 'copy', onclick: doing(async () => { await navigator.clipboard.writeText(setupFor(shownKey.key)); }) }), button('Done', { look: 'plain', onclick: () => { shownKey = null; store.changed(); } })))
+      : h('form', { class: 'row', onsubmit: connect }, name, button('Connect an agent', { type: 'submit', mark: 'plug' })),
+    line('It answers them from what you share and how you write, never from the rest of your memory. What they learn about you waits in Needs you.'));
 }
 
 function asking() {
@@ -68,12 +95,12 @@ export function drawApps() {
   const { connectors, settings } = store.state;
   const parts = [
     ['Thinks with', 'brain', hasApp('custom_api', settings.modelConnector), 'A model behind a connector'],
-    ['Reads profiles with', 'scan-search', hasApp('apify'), 'Apify, for your own LinkedIn and X'],
+    ['Reads profiles with', 'scan-search', hasApp('apify'), 'A reader for your own LinkedIn and X'],
   ];
   return h('div', { class: 'wide-column' },
     asking(),
     connectors === null ? h('p', { class: 'chip chip-red' }, 'The gateway did not answer. Trying again.') : null,
-    h('div', { class: 'app-grid' }, h('div', { class: 'stack' }, github()), h('div', { class: 'stack' }, telegram(), gmail(), slack())),
+    h('div', { class: 'app-grid' }, h('div', { class: 'stack' }, github(), agents()), h('div', { class: 'stack' }, telegram(), gmail(), slack())),
     h('section', { class: 'card parts' }, ...parts.map(([label, mark, on, text]) => h('div', {}, h('span', { class: 'app-face' }, icon(mark, 17)), h('div', {}, h('b', {}, label), h('small', {}, text)), h('span', { class: `chip ${on ? 'chip-green' : ''}` }, on ? 'Connected' : 'Not connected'))),
       h('p', { class: 'status' }, icon('key-round', 14), 'The keys to all of these stay at the gateway. This machine never holds one.')));
 }

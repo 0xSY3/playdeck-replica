@@ -2,33 +2,40 @@ import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { httpsOrigin } from './abilities.js';
 import { Agent } from './agent.js';
+import { Examples } from './examples.js';
 import { GatewayError } from './gateway.js';
 import { Jobs } from './jobs.js';
+import { Machine, MachineError } from './machine.js';
+import { handleMcp } from './mcp.js';
 import { ModelError } from './model.js';
 import { SignInError } from './owner.js';
 import { PasskeyError } from './passkey.js';
 import { ProfileError } from './profiles.js';
 import { LockedError, WrongKeyError } from './sealed.js';
 import { AbilityError } from './trouble.js';
+import { zoneOf } from './when.js';
 
 const DEFAULT_PORT = 8080;
 const MAX_BODY = 64 * 1024;
 const MAX_WORDS = 2000;
 // Strangers cost model calls. Per address in ten minutes, and for everyone together in an hour.
 const ASKS_PER_ADDRESS = 12;
-const ASKS_ALL = 120;
+const ASKS_ALL = 600;
 const TEN_MINUTES = 10 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
+const WEEK = 7 * 24 * HOUR;
 
 const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 // Only what is in the folder when it starts, so a path from outside is looked up and never built.
 const FILES = Object.fromEntries([
   ['/', 'index.html'],
   ['/owner', 'owner.html'],
   ['/demo', 'demo.html'],
-  ...['', 'apps/'].flatMap((folder) => readdirSync(join(PUBLIC, folder)).filter((name) => extname(name) in TYPES && extname(name) !== '.html').map((name) => [`/${folder}${name}`, `${folder}${name}`])),
+  ...['', 'apps/', 'people/'].flatMap((folder) => readdirSync(join(PUBLIC, folder)).filter((name) => extname(name) in TYPES && extname(name) !== '.html').map((name) => [`/${folder}${name}`, `${folder}${name}`])),
 ]);
 // The proxy in front keeps its connections for a while. One we close first can lose the request it is just sending.
 const KEEP_ALIVE_MS = 75_000;
@@ -51,7 +58,7 @@ class Refused extends Error {
 }
 
 // The first that fits; anything else is our own fault and says nothing about itself.
-const STATUSES = [[SignInError, 401], [PasskeyError, 401], [WrongKeyError, 403], [LockedError, 423], [AbilityError, 400], [ProfileError, 400], [ModelError, 502], [GatewayError, 502]];
+const STATUSES = [[SignInError, 401], [PasskeyError, 401], [WrongKeyError, 403], [LockedError, 423], [AbilityError, 400], [ProfileError, 400], [ModelError, 502], [GatewayError, 502], [MachineError, 503]];
 
 function statusOf(error) {
   return error.status ?? STATUSES.find(([kind]) => error instanceof kind)?.[1] ?? 500;
@@ -100,17 +107,25 @@ function siteOf(request) {
   throw new Refused(400, 'open this page at its own address');
 }
 
+// A browser always names the page a POST comes from. Anything that changes something must come from this site.
+function checkSite(request) {
+  if (request.method === 'POST' && (request.headers.origin ?? '') !== siteOf(request).origin) throw new Refused(403, 'sent from another site');
+}
+
+// One person's asks count everywhere; the hourly cap for everyone is kept apart for the owner's door and the examples,
+// so busy examples cannot close the owner's door.
 class Limits {
   #byAddress = new Map();
-  #all = [];
+  #all = new Map();
 
-  check(address, now) {
+  check(address, now, pool = 'owner') {
     const fresh = (times, span) => times.filter((at) => at > now - span);
-    this.#all = fresh(this.#all, HOUR);
+    const all = fresh(this.#all.get(pool) ?? [], HOUR);
     const own = fresh(this.#byAddress.get(address) ?? [], TEN_MINUTES);
-    if (own.length >= ASKS_PER_ADDRESS || this.#all.length >= ASKS_ALL) throw new Refused(429, 'that is a lot of messages, try again later');
+    if (own.length >= ASKS_PER_ADDRESS || all.length >= ASKS_ALL) throw new Refused(429, 'that is a lot of messages, try again later');
     own.push(now);
-    this.#all.push(now);
+    all.push(now);
+    this.#all.set(pool, all);
     this.#byAddress.set(address, own);
     if (this.#byAddress.size > 5000) this.#byAddress.clear();
   }
@@ -122,7 +137,7 @@ function ownerState(agent) {
     owner: { name: agent.owner.record.name, passkeys: agent.owner.passkeys.length },
     memory: { unlocked: memory.unlocked, until: memory.unlockedUntil, facts: memory.unlocked ? mine.facts : null },
     open: open.facts,
-    held: agent.gate.held().filter((r) => r.state === 'waiting').map((r) => ({ ...r, what: agent.abilities[r.action]?.what(r.params) ?? r.action, words: r.params[agent.abilities[r.action]?.words] ?? '' })),
+    held: agent.gate.held().filter((r) => r.state === 'waiting').map((r) => ({ ...r, what: agent.abilities[r.action]?.shown?.(r.params) ?? agent.abilities[r.action]?.what(r.params) ?? r.action, words: r.params[agent.abilities[r.action]?.words] ?? '' })),
     rules: agent.gate.rules,
     suggestions: agent.gate.suggestions(),
     receipts: { last: agent.receipts.log.records.slice(-LAST_RECEIPTS).reverse(), count: agent.receipts.log.records.length, broken: agent.receipts.firstBroken() },
@@ -130,6 +145,9 @@ function ownerState(agent) {
     notes: agent.notes.records.slice(-40).reverse(),
     reminders: agent.reminders.records,
     people: agent.people.records.map(({ name, at }) => ({ name, at })),
+    helpers: agent.helpers.records.map(({ id, name, at }) => ({ id, name, at })),
+    week: { answered: agent.receipts.log.records.filter((r) => r.kind === 'done' && r.detail.action === 'answer' && Date.parse(r.at) > agent.now().getTime() - WEEK).length },
+    sleep: { awakeSince: agent.sleep.recent(1).awakeSince },
     settings: { ...agent.config.get(), telegramChat: undefined, telegramPaired: agent.telegram.paired },
     awake: { held: agent.awake.held, problem: agent.awake.problem, up: Math.round(process.uptime()) },
     watch: { last: agent.watch.last, problem: agent.watch.problem },
@@ -159,6 +177,14 @@ const SETTINGS = {
   },
   // Composio's id of a connected account
   mailAccount: (v) => { if (v !== '' && !/^ca_[A-Za-z0-9_-]{6,40}$/.test(v)) throw new Refused(400, 'an account id starts with ca_'); return v; },
+  // Other replicas the owner may ask, each kept as its https origin.
+  peers: (v) => {
+    const origins = Array.isArray(v) && v.length <= 20 ? v.map(httpsOrigin) : [null];
+    if (origins.includes(null)) throw new Refused(400, 'up to twenty replica addresses, each starting https://');
+    return [...new Set(origins)];
+  },
+  // A name the browser gave, kept only if this runtime knows it.
+  timeZone: (v) => { if (typeof v !== 'string' || zoneOf(v) !== v) throw new Refused(400, 'a time zone such as Europe/Paris'); return v; },
   watchingMail: Boolean,
   watching: Boolean,
   includeOwn: Boolean,
@@ -216,15 +242,24 @@ const OWNER_ROUTES = {
   'POST /owner/uninvite': ({ agent, body }) => agent.uninvite(said(body.name, 'the name', 60)),
   'POST /owner/passkey': ({ agent, body }) => agent.owner.addPasskey({ made: body.made ?? {}, challenge: body.challenge, wrapped: body.wrapped ?? null }),
   'POST /owner/note-done': ({ agent, body }) => agent.notes.rewrite(agent.notes.records.filter((n) => n.at !== body.at)),
+  'GET /owner/machine': ({ agent }) => agent.machineView(),
+  'GET /owner/saves': ({ agent }) => agent.savesView(),
+  'POST /owner/save': ({ agent, body }) => agent.saveNow(said(body.comment ?? 'Saved by you', 'the note', 120)),
+  'POST /owner/go-back': ({ agent, body }) => agent.goBack(said(body.point, 'the save point', 20), body),
+  'POST /owner/dinner': ({ agent, body }) => agent.dinner(said(body.question, 'the question', 300)),
+  'POST /owner/ask-replica': ({ agent, body }) => agent.askReplica(body.to, body.question),
+  'POST /owner/connect-agent': ({ agent, body }) => agent.connectHelper(said(body.name, 'the name', 40)),
+  'POST /owner/disconnect-agent': ({ agent, body }) => agent.disconnectHelper(said(body.id, 'the connection', 20)),
 };
 
 // These wait on the model or on a reader.
-const SLOW = new Set(['POST /owner/chat', 'POST /owner/read-profile', 'POST /owner/approve']);
+const SLOW = new Set(['POST /owner/chat', 'POST /owner/read-profile', 'POST /owner/approve', 'POST /owner/save', 'POST /owner/go-back', 'POST /owner/dinner', 'POST /owner/ask-replica']);
 
 const OPEN_ROUTES = {
   'GET /health': () => ({ ok: true }),
   'GET /me': ({ agent }) => ({ enrolled: agent.owner.enrolled, name: agent.owner.record?.name ?? null, about: agent.config.get().about, door: agent.config.get().door, knows: agent.open.facts.length, awake: agent.awake.held }),
   'GET /thread': ({ agent, url }) => ({ messages: agent.thread(url.searchParams.get('id') ?? '') }),
+  'GET /examples': ({ examples }) => examples?.list() ?? [],
   'POST /ask': ({ agent, body, request, limits }) => {
     if (!agent.config.get().door) throw new Refused(403, 'this replica does not take messages at the moment');
     limits.check(request.headers['fly-client-ip'] ?? request.headers['x-forwarded-for']?.split(',')[0] ?? request.socket.remoteAddress, agent.now().getTime());
@@ -251,6 +286,49 @@ const OPEN_ROUTES = {
   },
 };
 
+// ---- Example replicas ----
+// Made-up people at /e/<slug>, each answered by a replica of its own through the open routes above and their checks.
+// Only what a visitor's page uses is there: nothing signs in as an example, and nothing of the owner's is in reach.
+
+// /e/<slug>, alone or followed by /me, /thread or /ask.
+const EXAMPLE_PATH = /^\/e\/([a-z0-9-]{1,40})(\/me|\/thread|\/ask)?$/;
+const EXAMPLE_ROUTES = new Set(['GET /me', 'GET /thread', 'POST /ask']);
+
+async function exampleRoute(request, response, { url, examples, limits }) {
+  const [, slug, path = ''] = url.pathname.match(EXAMPLE_PATH);
+  const agent = examples?.get(slug) ?? null;
+  const name = `${request.method} ${path}`;
+  if (agent && request.method === 'GET' && !path) return serveFile(response, 'index.html');
+  if (!agent || !EXAMPLE_ROUTES.has(name)) throw new Refused(404, 'not found');
+  checkSite(request);
+  const body = request.method === 'POST' ? await readJson(request) : {};
+  const result = await OPEN_ROUTES[name]({ agent, body, request, url, limits: { check: (address, now) => limits.check(address, now, 'examples') } });
+  return send(response, 200, name === 'GET /me' ? { ...result, example: true } : result);
+}
+// ---- End of example replicas ----
+
+// ---- The MCP door ----
+// The owner's own coding agents ask the replica about the owner and propose what they learn. They send no cookie, so a
+// connection key made on the Connections page is the only way in.
+async function mcpRoute(request, response, { agent }) {
+  if (request.method !== 'POST') return send(response, 405, { error: 'send one JSON-RPC message by POST' }, { Allow: 'POST' });
+  // A page of another site could reach the door through the browser of someone who visits it; the protocol asks for this.
+  if (request.headers.origin !== undefined && request.headers.origin !== siteOf(request).origin) throw new Refused(403, 'sent from another site');
+  const helper = agent.helperWith(/^Bearer (\S+)$/.exec(request.headers.authorization ?? '')?.[1]);
+  if (!helper) return send(response, 401, { error: 'connect this agent on the Connections page first' }, { 'WWW-Authenticate': 'Bearer' });
+  const answer = await handleMcp(await readJson(request), {
+    ask: (question) => agent.helperAsks(helper, question),
+    propose: (fact) => agent.helperProposes(helper, fact),
+    version: VERSION,
+  });
+  if (answer === null) {
+    response.writeHead(202, HEADERS);
+    return response.end();
+  }
+  return send(response, 200, answer);
+}
+// ---- End of the MCP door ----
+
 function serveFile(response, name) {
   const body = readFileSync(join(PUBLIC, name));
   response.writeHead(200, { ...HEADERS, 'Content-Type': TYPES[extname(name)], 'Cache-Control': 'no-cache' });
@@ -271,15 +349,16 @@ function sendJob(response, job) {
 // refuses would throw here while an error is being answered, which ends the process.
 const urlOf = (request) => new URL(`http://sprite${request.url.startsWith('/') ? request.url : '/'}`);
 
-async function route(request, response, { agent, limits, jobs }) {
+async function route(request, response, { agent, limits, jobs, examples }) {
   const url = urlOf(request);
   const name = `${request.method} ${url.pathname}`;
   if (request.method === 'GET' && Object.hasOwn(FILES, url.pathname)) return serveFile(response, FILES[url.pathname]);
+  if (EXAMPLE_PATH.test(url.pathname)) return exampleRoute(request, response, { url, examples, limits });
+  if (url.pathname === '/mcp') return mcpRoute(request, response, { agent });
   const isOwners = Object.hasOwn(OWNER_ROUTES, name) || name === 'POST /owner/sign-out' || name === 'GET /owner/job';
   if (!isOwners && !Object.hasOwn(OPEN_ROUTES, name)) throw new Refused(404, 'not found');
 
-  // A browser always names the page a POST comes from. Anything that changes something must come from this site.
-  if (request.method === 'POST' && (request.headers.origin ?? '') !== siteOf(request).origin) throw new Refused(403, 'sent from another site');
+  checkSite(request);
   const token = tokenOf(request);
   if (isOwners && !agent.owner.isSignedIn(token)) throw new Refused(401, 'sign in first');
   if (name === 'POST /owner/sign-out') {
@@ -288,7 +367,7 @@ async function route(request, response, { agent, limits, jobs }) {
   }
   if (name === 'GET /owner/job') return sendJob(response, await jobs.wait(url.searchParams.get('id')));
   const body = request.method === 'POST' ? await readJson(request) : {};
-  const work = () => (OWNER_ROUTES[name] ?? OPEN_ROUTES[name])({ agent, body, request, url, limits });
+  const work = () => (OWNER_ROUTES[name] ?? OPEN_ROUTES[name])({ agent, body, request, url, limits, examples });
   if (SLOW.has(name)) return sendJob(response, await jobs.begin(work));
   const result = await work();
   if (result?.token) {
@@ -298,10 +377,10 @@ async function route(request, response, { agent, limits, jobs }) {
   return send(response, 200, result ?? {});
 }
 
-export function makeServer(agent, { jobs = new Jobs() } = {}) {
+export function makeServer(agent, { jobs = new Jobs(), examples = null } = {}) {
   const limits = new Limits();
   const server = createServer((request, response) => {
-    route(request, response, { agent, limits, jobs }).catch((error) => {
+    route(request, response, { agent, limits, jobs, examples }).catch((error) => {
       const { pathname } = urlOf(request);
       const status = statusOf(error);
       if (status >= 500) console.error(`${request.method} ${pathname}: ${error.message}`);
@@ -317,8 +396,10 @@ export function makeServer(agent, { jobs = new Jobs() } = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dir = process.env.DATA_DIR ?? '/home/sprite/data';
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const agent = new Agent({ dir });
+  // Examples answer with the model this replica's owner chose. They read it when they answer, by then the agent is made.
+  const examples = new Examples({ dir, settings: () => agent.config.get() });
+  const agent = new Agent({ dir, examples, machine: new Machine() });
   agent.start();
   const port = Number(process.env.PORT ?? DEFAULT_PORT);
-  makeServer(agent).listen(port, () => console.log(`listening on ${port}`));
+  makeServer(agent, { examples }).listen(port, () => console.log(`listening on ${port}`));
 }

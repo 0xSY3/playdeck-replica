@@ -3,20 +3,23 @@ import { join } from 'node:path';
 import { GitHub, makeAbilities } from './abilities.js';
 import { Awake } from './awake.js';
 import { Config } from './config.js';
+import { familyDinner } from './dinner.js';
 import { Gate } from './gate.js';
 import { callConnector, listConnectors } from './gateway.js';
 import { Graph } from './graph.js';
 import { HeldLog } from './heldlog.js';
 import { factHas, has } from './leaveout.js';
 import { Log } from './log.js';
+import { Machine, MachineError, SavePoints } from './machine.js';
 import { Mail, MailWatch } from './mail.js';
 import { Model } from './model.js';
-import { Owner } from './owner.js';
+import { Owner, SignInError } from './owner.js';
 import { ProfileError, Profiles } from './profiles.js';
 import { Receipts } from './receipts.js';
 import { Replica, STYLE } from './replica.js';
 import { SealedLog } from './sealed.js';
 import { Slack } from './slack.js';
+import { SleepDiary } from './sleep.js';
 import { Telegram } from './telegram.js';
 import { AbilityError } from './trouble.js';
 import { Watch } from './watch.js';
@@ -36,6 +39,21 @@ export const MAX_UNLOCK_HOURS = 24 * 7;
 const FIRST_RULES = [{ action: 'answer', effect: 'allow', perDay: 100 }, { action: 'note.leave', effect: 'allow', perDay: 30 }];
 
 const hash = (text) => createHash('sha256').update(text).digest('hex');
+// Each connected coding agent may ask this many questions a day; each one is a model call.
+const AGENT_ASKS_PER_DAY = 300;
+// Each proposed fact is a message to the owner.
+const AGENT_PROPOSALS_PER_DAY = 20;
+const AGENT_WAITING = 5;
+// Past selves at the family dinner: the five save points the Sprite keeps mounted.
+const PAST_SELVES = 5;
+const DIARY_SLEEPS = 200;
+
+// No Sprite under tests and laptops: server.js hands in the real machine, so a test never makes a real save point.
+function noMachine() {
+  const machine = new Machine({ run: async () => { throw Object.assign(new Error('sprite-env is not here'), { code: 'ENOENT' }); } });
+  machine.available = false;
+  return machine;
+}
 
 export class Agent {
   #connectors = { at: 0, list: [] };
@@ -43,10 +61,13 @@ export class Agent {
   #timers = [];
   #polling = false;
   #reads = [];
+  #helperAsks = new Map();
 
-  constructor({ dir, list = listConnectors, call = callConnector, awake = new Awake(), now = () => new Date(), fetchImpl, page }) {
+  constructor({ dir, list = listConnectors, call = callConnector, awake = new Awake(), machine = noMachine(), examples = null, now = () => new Date(), fetchImpl, page }) {
     const file = (name) => join(dir, name);
-    Object.assign(this, { list, awake, now });
+    Object.assign(this, { list, awake, machine, now });
+    this.saves = new SavePoints({ machine, log: new Log(file('saves.jsonl')), now });
+    this.sleep = new SleepDiary({ log: new Log(file('sleep.jsonl')) });
     this.config = new Config(file('config.json'));
     this.owner = new Owner({ log: new Log(file('owner.jsonl')), codePath: file('setup-code'), now });
     this.receipts = new Receipts(new Log(file('receipts.jsonl')), { now });
@@ -58,12 +79,13 @@ export class Agent {
     this.reminders = new Log(file('reminders.jsonl'));
     this.threads = new Log(file('threads.jsonl'));
     this.people = new Log(file('people.jsonl'));
+    this.helpers = new Log(file('agents.jsonl'));
     this.seen = new Log(file('seen.jsonl'));
 
     this.github = new GitHub({ connector: () => this.connector('github'), call });
     this.slack = new Slack({ connector: () => this.connector('slack'), call });
     this.mail = new Mail({ connector: () => this.connector('composio'), account: () => this.config.get().mailAccount, call });
-    this.abilities = makeAbilities({ github: this.github, slack: this.slack, mail: this.mail, config: this.config, notes: this.notes, reminders: this.reminders, now });
+    this.abilities = makeAbilities({ github: this.github, slack: this.slack, mail: this.mail, config: this.config, notes: this.notes, reminders: this.reminders, mine: this.mine, examples, fetchImpl, now });
     this.gate = new Gate({
       rulesLog: new Log(file('rules.jsonl')),
       heldLog: new HeldLog({ plain: new Log(file('held.jsonl')), sealed: this.letters, isPrivate: (r) => r.action.startsWith('mail.') }),
@@ -129,6 +151,8 @@ export class Agent {
   }
 
   async tick() {
+    this.sleep.beat(this.now());
+    await this.#save(() => this.saves.nightly());
     this.gate.dropLapsed();
     await this.#remind();
     await this.watch.tick();
@@ -170,20 +194,39 @@ export class Agent {
 
   #ask(held) {
     const words = held.params[this.abilities[held.action].words];
-    const what = this.abilities[held.action].what(held.params);
+    const ability = this.abilities[held.action];
+    const what = ability.what(held.params);
     const { askOn } = this.config.get();
     const isMail = held.action.startsWith('mail.');
     // A Slack channel has other readers, and mail is private, so those get the line and the link, not the words.
     const text = askOn === 'slack' || isMail
       ? `${held.actor} needs your yes: ${what}\n${this.owner.record?.origin ?? ''}/owner`
-      : `${held.actor} needs your yes: ${what}${held.about ? `\n\n${held.about}` : ''}\n\n${words}`;
+      : `${held.actor} needs your yes: ${ability.shown?.(held.params) ?? what}${held.about ? `\n\n${held.about}` : ''}\n\n${words}`;
     // No approve button where the words cannot be read: what is approved is what was read.
     this.tell(text, isMail ? undefined : held.id);
+  }
+
+  // A save point is a safety net, not a condition: when the machine cannot make one, the work goes on and a receipt says so.
+  async #save(make) {
+    if (!this.machine.available) return null;
+    try {
+      const point = await make();
+      if (point) this.receipts.add('saved', { id: point.id, comment: point.comment });
+      return point;
+    } catch (error) {
+      if (!(error instanceof MachineError)) throw error;
+      if (this.machine.available) this.receipts.add('not saved', { why: error.message });
+      return null;
+    }
   }
 
   async approve(id, words = null) {
     const held = this.gate.held().find((r) => r.id === id);
     const ability = held && this.abilities[held.action];
+    // Approving would spend the proposal on a memory that cannot take it; it stays held until the memory is open.
+    if (held?.action === 'memory.keep' && !this.memory.unlocked) throw new AbilityError('open your memory first: the fact is kept there');
+    // What leaves the machine on the owner's yes can be undone on the machine at least: its state from just before.
+    if (held && ability) await this.#save(() => this.saves.before(ability.what(held.params)));
     const before = held?.params?.[ability?.words] ?? '';
     const params = held?.params && words !== null && words.trim() !== before.trim() ? ability.check({ ...held.params, [ability.words]: words }) : null;
     const done = await this.gate.approve(id, params);
@@ -244,6 +287,86 @@ export class Agent {
     this.#chat = [];
   }
 
+  /* ---------- its own computer ---------- */
+
+  // Each part is asked for apart, so one the machine refuses still leaves the rest of the page.
+  async machineView() {
+    if (!this.machine.available) return { available: false };
+    const asked = await Promise.allSettled([this.machine.info(), this.machine.services(), this.machine.usage(), this.machine.savePoints()]);
+    asked.filter((a) => a.status === 'rejected').forEach((a) => console.error(`machine view: ${a.reason.message}`));
+    const [info, services, usage, saves] = asked.map((a) => (a.status === 'fulfilled' ? a.value : null));
+    const { sleeps, awakeSince, began } = this.sleep.recent(DIARY_SLEEPS);
+    return {
+      available: this.machine.available,
+      ...info,
+      up: usage?.uptime ?? null,
+      disk: usage?.disk ?? null,
+      memory: usage?.memory ?? null,
+      services: services?.map(({ name, status, started_at: since, restarts }) => ({ name, status, since, restarts })) ?? null,
+      sleep: { since: began, gaps: sleeps, awakeSince },
+      saves: saves ? { count: saves.points.length, last: saves.points[0] ?? null } : null,
+    };
+  }
+
+  // A save point from before the last key change holds the memory sealed with the retired key, so going back to it
+  // would bring that key back to life.
+  #lastReceipt(...kinds) {
+    return this.receipts.log.records.findLast((r) => kinds.includes(r.kind))?.at ?? null;
+  }
+
+  // What going back to a point would bring back to life, if anything. Before the owner arrived the setup code still
+  // worked; before a key, agent or invite was taken away, it still opened the door.
+  #whyNotBack(at) {
+    const shut = [
+      [this.owner.record?.at, 'This is from before you became its owner'],
+      [this.#lastReceipt('changed the key'), 'You made a new recovery key after this one'],
+      [this.#lastReceipt('agent disconnected', 'uninvited'), 'You took away a key after this one'],
+    ];
+    return shut.find(([when]) => when && at < when)?.[1] ?? null;
+  }
+
+  async savesView() {
+    if (!this.machine.available) return { available: false };
+    const { points } = await this.machine.savePoints();
+    return { available: this.machine.available, points: points.map((p) => ({ ...p, ...(this.#whyNotBack(p.at) && { blocked: this.#whyNotBack(p.at) }) })) };
+  }
+
+  async saveNow(comment) {
+    const point = await this.machine.save(comment);
+    this.receipts.add('saved', { id: point.id, comment: point.comment });
+    return point;
+  }
+
+  // Only with a fresh touch of the owner's passkey: going back rewinds everything, receipts too. The present is saved
+  // first and is the one record of the move that outlives it.
+  async goBack(id, answer) {
+    if (!this.machine.available) throw new MachineError('Only on a Sprite');
+    try {
+      this.owner.confirm(answer);
+    } catch (error) {
+      // Said as a refusal, not as "signed out": the owner is still signed in, only this touch did not count.
+      if (error instanceof SignInError) throw new AbilityError(`the passkey did not check out (${error.message})`, { cause: error });
+      throw error;
+    }
+    const { points } = await this.savesView();
+    const point = points.find((p) => p.id === id);
+    if (!point) throw new MachineError('That save point is not there');
+    if (point.blocked) throw new AbilityError(`${point.blocked}: going back would undo that`);
+    await this.saveNow(`Before going back to ${point.id}`);
+    this.lock();
+    return this.machine.restore(point.id);
+  }
+
+  // Today's self and up to five past ones answer the same question.
+  async dinner(question) {
+    const { points } = this.machine.available ? await this.machine.savePoints() : { points: [] };
+    const past = points.slice(0, PAST_SELVES).map((p) => ({ id: p.id, at: p.at, facts: this.machine.pastOpenFacts(p.id) })).filter((p) => p.facts !== null);
+    // Past selves keep only what today's self still has, so leaving a name out today leaves it out of them too.
+    const { leaveOut } = this.config.get();
+    const selves = [{ id: 'today', at: this.now().toISOString(), facts: this.open.facts.filter((f) => !factHas(leaveOut, f)) }, ...past];
+    return { selves: await familyDinner({ model: this.model, question, selves, now: this.now(), owner: this.owner.record?.name ?? 'the owner' }) };
+  }
+
   lock() {
     this.memory.lock();
     this.letters.lock();
@@ -252,6 +375,7 @@ export class Agent {
 
   // A new key for someone who may have shown the old one. Both logs are tried with the old key first, so a wrong one
   // changes neither. Every other passkey's copy of the old key goes: it opens nothing any more.
+  // No save point first: going back to one would bring back the old key, the one the owner meant to retire.
   newKey({ oldKey, newKey, passkey, wrapped, hours }) {
     if (!(hours > 0 && hours <= MAX_UNLOCK_HOURS)) throw new AbilityError(`between 1 and ${MAX_UNLOCK_HOURS} hours`);
     const logs = [this.memory, this.letters].filter((log) => log.enrolled);
@@ -313,6 +437,66 @@ export class Agent {
 
   uninvite(name) {
     this.people.rewrite(this.people.records.filter((p) => p.name !== name));
+    this.receipts.add('uninvited', { name });
+  }
+
+  async askReplica(to, question) {
+    const params = this.abilities['replica.ask'].check({ to, question });
+    const done = await this.gate.byOwner({ action: 'replica.ask', params });
+    if (done.state === 'refused') throw new AbilityError(done.why);
+    if (done.state !== 'done') throw Object.assign(new Error(`the other replica did not answer: ${done.why}`), { status: 502 });
+    return { reply: done.result };
+  }
+
+  /* ---------- the owner's own agents, through the MCP door ---------- */
+
+  // The key is shown once; the machine keeps only its hash.
+  connectHelper(name) {
+    const clean = String(name ?? '').trim().slice(0, 40);
+    if (!clean || this.helpers.records.some((r) => r.name === clean)) throw new AbilityError('a new name is needed');
+    const id = randomBytes(6).toString('hex');
+    const key = `pdr_${randomBytes(24).toString('base64url')}`;
+    this.helpers.append({ id, name: clean, key: hash(key), at: this.now().toISOString() });
+    this.receipts.add('agent connected', { name: clean });
+    return { id, name: clean, key };
+  }
+
+  disconnectHelper(id) {
+    const helper = this.helpers.records.find((r) => r.id === id);
+    if (!helper) throw new AbilityError('that agent is not connected');
+    this.helpers.rewrite(this.helpers.records.filter((r) => r !== helper));
+    this.receipts.add('agent disconnected', { name: helper.name });
+  }
+
+  helperWith(key) {
+    return typeof key === 'string' && key ? this.helpers.records.find((r) => r.key === hash(key)) ?? null : null;
+  }
+
+  async helperAsks(helper, question) {
+    const today = this.now().toISOString().slice(0, 10);
+    for (const counted of this.#helperAsks.keys()) if (!counted.endsWith(today)) this.#helperAsks.delete(counted);
+    const day = `${helper.id}:${today}`;
+    const count = (this.#helperAsks.get(day) ?? 0) + 1;
+    if (count > AGENT_ASKS_PER_DAY) throw new AbilityError(`${helper.name} has asked ${AGENT_ASKS_PER_DAY} times today`);
+    this.#helperAsks.set(day, count);
+    this.receipts.add('agent asked', { name: helper.name });
+    return this.replica.forAgent({ name: helper.name, text: question });
+  }
+
+  // What an agent learned about the owner is only a proposal: it meets the gate, and the owner decides. Each one
+  // reaches the owner, so an agent gets a few a day and a few waiting at once.
+  async helperProposes(helper, fact) {
+    const params = this.abilities['memory.keep'].check(fact);
+    const actor = `agent:${helper.name}`;
+    const waiting = this.gate.held().filter((r) => r.state === 'waiting' && r.actor === actor);
+    if (waiting.some((r) => JSON.stringify(r.params) === JSON.stringify(params))) return 'That one already waits for the owner\'s yes.';
+    if (waiting.length >= AGENT_WAITING) throw new AbilityError(`${AGENT_WAITING} of ${helper.name}'s facts already wait for the owner`);
+    const today = this.now().toISOString().slice(0, 10);
+    const proposedToday = this.receipts.log.records.filter((r) => r.kind === 'held' && r.detail.actor === actor && r.at.startsWith(today)).length;
+    if (proposedToday >= AGENT_PROPOSALS_PER_DAY) throw new AbilityError(`${helper.name} has proposed ${AGENT_PROPOSALS_PER_DAY} facts today`);
+    const done = await this.gate.request({ actor, action: 'memory.keep', params, about: `${helper.name} learned this while working for you` });
+    if (done.state === 'held') return 'It waits for the owner\'s yes.';
+    return done.state === 'done' ? 'The owner\'s rules let it keep that.' : `Not kept: ${done.why}`;
   }
 
   async ask({ text, thread, key }) {

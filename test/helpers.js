@@ -37,7 +37,7 @@ export function device({ counter = 0 } = {}) {
 }
 
 // An agent whose connectors are answered here. `model` gets each chat request and returns the message.
-export function world({ model = () => ({ content: 'ok' }), github = () => ({}), mail = () => ({}), connectors } = {}) {
+export function world({ model = () => ({ content: 'ok' }), github = () => ({}), mail = () => ({}), connectors, machine, fetchImpl } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'agent-test-'));
   const clock = { at: new Date('2026-11-25T10:00:00Z') };
   const calls = [];
@@ -52,7 +52,7 @@ export function world({ model = () => ({ content: 'ok' }), github = () => ({}), 
     return Response.json(answer);
   };
   const awake = { held: false, problem: null, set: async (on) => { awake.held = on; } };
-  const agent = new Agent({ dir, list, call, awake, now: () => clock.at });
+  const agent = new Agent({ dir, list, call, awake, machine, fetchImpl, now: () => clock.at });
   agent.config.set({ model: 'm', repos: ['acme/site'] });
   const key = randomBytes(32);
   const code = () => readFileSync(join(dir, 'setup-code'), 'utf8').trim();

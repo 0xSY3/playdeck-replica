@@ -24,7 +24,7 @@ export function profileForm() {
     await Promise.all(asked.map(readOne));
   }) },
   ...rows.map((r) => h('div', { class: 'read-row' }, r.el, r.result)),
-  ready ? null : h('p', { class: 'soft' }, 'For LinkedIn and X, connect Apify in the Sprites dashboard. A reading costs a cent or two there.'),
+  ready ? null : h('p', { class: 'soft' }, 'For LinkedIn and X, connect a profile reader in the Sprites dashboard. A reading costs a cent or two there.'),
   button('Read them', { look: 'main', mark: 'scan-search', type: 'submit', wide: true }));
 }
 

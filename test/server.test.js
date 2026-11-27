@@ -12,8 +12,8 @@ async function serve({ jobs, ...setup } = {}) {
   const made = world(setup);
   const server = makeServer(made.agent, { jobs }).listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const ask = (path, { body, method = body ? 'POST' : 'GET', cookie, origin = ORIGIN, type = 'application/json', raw, host = RP_ID } = {}) => new Promise((resolve, reject) => {
-    const headers = { Host: host, ...(method === 'POST' && { 'Content-Type': type }), ...(method === 'POST' && origin && { Origin: origin }), ...(cookie && { Cookie: cookie }) };
+  const ask = (path, { body, method = body ? 'POST' : 'GET', cookie, origin = ORIGIN, type = 'application/json', raw, host = RP_ID, headers: more = {} } = {}) => new Promise((resolve, reject) => {
+    const headers = { Host: host, ...(method === 'POST' && { 'Content-Type': type }), ...(method === 'POST' && origin && { Origin: origin }), ...(cookie && { Cookie: cookie }), ...more };
     const call = request({ port: server.address().port, path, method, headers }, async (response) => {
       const parts = [];
       for await (const part of response) parts.push(part);
@@ -173,6 +173,7 @@ test('the door is closed until the owner opens it, and then limited', async () =
   const { status, body } = await w.ask('/ask', { body: { text: 'hi' } });
   assert.equal(status, 200);
   assert.equal(body.messages.at(-1).text, 'Hello.');
+  assert.equal((await w.ask('/owner/state', { cookie })).body.week.answered, 1);
   assert.deepEqual((await w.ask(`/thread?id=${body.thread}`)).body.messages, body.messages);
   for (let i = 0; i < 11; i += 1) await w.ask('/ask', { body: { text: 'hi' } });
   assert.equal((await w.ask('/ask', { body: { text: 'hi' } })).status, 429);
@@ -213,5 +214,110 @@ test('a path that is not one is answered, and the server lives on', async () => 
   });
   for (const line of ['GET // HTTP/1.1', 'GET //[ HTTP/1.1', 'GET http://[ HTTP/1.1', 'OPTIONS * HTTP/1.1', 'GET /%%% HTTP/1.1']) assert.match(await answer(line), /^HTTP\/1\.1 (200|400|404) /, line);
   assert.equal((await w.ask('/health')).status, 200);
+  w.close();
+});
+
+test('a connected agent asks through the MCP door with its key, and only with it', async () => {
+  const seen = [];
+  const w = await serve({ model: (body) => { seen.push(body); return { content: 'She ships on Fridays.' }; } });
+  const { cookie } = await arrive(w);
+  await w.ask('/owner/learn', { body: { subject: 'owner', relation: 'lives at', object: '12 Hidden Lane' }, cookie });
+  const call = (message, { key, origin = null } = {}) => w.ask('/mcp', { body: message, origin, headers: key ? { Authorization: `Bearer ${key}` } : {} });
+  const init = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } };
+
+  const refused = await call(init);
+  assert.equal(refused.status, 401);
+  assert.equal(refused.headers['www-authenticate'], 'Bearer');
+  const made = (await w.ask('/owner/connect-agent', { body: { name: 'Cursor' }, cookie })).body;
+  assert.match(made.key, /^pdr_/);
+  const { helpers } = (await w.ask('/owner/state', { cookie })).body;
+  assert.deepEqual(helpers.map((h) => h.name), ['Cursor']);
+  assert.ok(!JSON.stringify(helpers).includes(made.key), 'the key is shown once and never again');
+  assert.equal((await w.ask('/owner/connect-agent', { body: { name: 'Cursor' }, cookie })).status, 400);
+
+  assert.equal((await call(init, { key: 'pdr_wrong' })).status, 401);
+  assert.equal((await call(init, { key: made.key, origin: 'https://evil.example' })).status, 403);
+  assert.equal((await w.ask('/mcp', { headers: { Authorization: `Bearer ${made.key}` } })).status, 405);
+  assert.equal((await call(init, { key: made.key })).body.result.protocolVersion, '2025-06-18');
+  assert.equal((await call({ jsonrpc: '2.0', method: 'notifications/initialized' }, { key: made.key })).status, 202);
+
+  const answered = (await call({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'ask_replica', arguments: { question: 'When does she ship?' } } }, { key: made.key })).body;
+  assert.equal(answered.result.content[0].text, 'She ships on Fridays.');
+  assert.ok(!JSON.stringify(seen.at(-1)).includes('Hidden Lane'), 'what the memory holds besides habits stays out');
+  assert.ok((await w.ask('/owner/state', { cookie })).body.receipts.last.some((r) => r.kind === 'agent asked' && r.detail.name === 'Cursor'));
+
+  await w.ask('/owner/disconnect-agent', { body: { id: made.id }, cookie });
+  assert.equal((await call(init, { key: made.key })).status, 401);
+  w.close();
+});
+
+test('a fact an agent proposes waits for the owner, and their yes keeps it', async () => {
+  const w = await serve();
+  const { cookie } = await arrive(w);
+  const { key } = (await w.ask('/owner/connect-agent', { body: { name: 'Codex' }, cookie })).body;
+  const proposed = (await w.ask('/mcp', { origin: null, headers: { Authorization: `Bearer ${key}` }, body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'propose_fact', arguments: { subject: 'owner', relation: 'prefers', object: 'pnpm over npm' } } } })).body;
+  assert.equal(proposed.result.isError, false);
+  assert.match(proposed.result.content[0].text, /waits/);
+  const [held] = (await w.ask('/owner/state', { cookie })).body.held;
+  assert.equal(held.actor, 'agent:Codex');
+  assert.equal(held.action, 'memory.keep');
+  assert.equal(held.what, 'Keep "prefers pnpm over npm" about you');
+  const receipt = (await w.ask('/owner/state', { cookie })).body.receipts.last.find((r) => r.kind === 'held');
+  assert.ok(!JSON.stringify(receipt).includes('pnpm'), 'the fact stays out of the receipts kept for good');
+  const done = await w.ask('/owner/approve', { body: { id: held.id }, cookie });
+  const result = done.status === 202 ? (await w.ask(`/owner/job?id=${done.body.job}`, { cookie })).body : done.body;
+  assert.equal(result.state, 'done');
+  const { facts } = (await w.ask('/owner/state', { cookie })).body.memory;
+  assert.ok(facts.some((f) => f.object === 'pnpm over npm' && f.from === 'agent:Codex'));
+  w.close();
+});
+
+test('the owner\'s time zone is kept only if it is one, and their own pages ask another replica at once', async () => {
+  const fetchImpl = async () => Response.json({ state: 'done', messages: [{ from: 'them', text: 'q' }, { from: 'replica', text: 'Noor works on Burdock.' }] });
+  const w = await serve({ fetchImpl });
+  const { cookie } = await arrive(w);
+  assert.equal((await w.ask('/owner/settings', { body: { timeZone: 'Europe/Paris' }, cookie })).status, 200);
+  assert.equal((await w.ask('/owner/settings', { body: { timeZone: 'Mars/Base' }, cookie })).status, 400);
+  assert.equal(w.agent.config.get().timeZone, 'Europe/Paris');
+
+  await w.ask('/owner/settings', { body: { peers: ['https://noor.sprites.app'] }, cookie });
+  const asked = await w.ask('/owner/ask-replica', { body: { to: 'https://noor.sprites.app', question: 'What do you work on?' }, cookie });
+  const answer = asked.status === 202 ? (await w.ask(`/owner/job?id=${asked.body.job}`, { cookie })).body : asked.body;
+  assert.equal(answer.reply, 'Noor works on Burdock.');
+  assert.equal((await w.ask('/owner/state', { cookie })).body.held.length, 0, 'the owner is not asked for their own click');
+  assert.equal((await w.ask('/owner/state', { cookie })).body.week.answered, 0, 'asking another replica is not answering someone');
+
+  w.agent.gate.setRules([{ action: 'replica.ask', effect: 'deny' }]);
+  const denied = await w.ask('/owner/ask-replica', { body: { to: 'https://noor.sprites.app', question: 'Again?' }, cookie });
+  const refusal = denied.status === 202 ? await w.ask(`/owner/job?id=${denied.body.job}`, { cookie }) : denied;
+  assert.equal(refusal.status, 400);
+  w.close();
+});
+
+test('example faces are served as pictures', async () => {
+  const w = await serve();
+  const face = await w.ask('/people/noor-haddad.svg');
+  assert.equal(face.status, 200);
+  assert.match(face.headers['content-type'], /^image\/svg\+xml/);
+  w.close();
+});
+
+test('an agent proposes a few facts at a time, and a yes waits until the memory is open', async () => {
+  const w = await serve();
+  const { cookie } = await arrive(w);
+  const helper = w.agent.helperWith(w.agent.connectHelper('Codex').key);
+  const fact = (n) => ({ subject: 'owner', relation: 'uses', object: `tool ${n}` });
+  assert.match(await w.agent.helperProposes(helper, fact(1)), /waits/);
+  assert.match(await w.agent.helperProposes(helper, fact(1)), /already waits/);
+  for (let n = 2; n <= 5; n += 1) await w.agent.helperProposes(helper, fact(n));
+  await assert.rejects(w.agent.helperProposes(helper, fact(6)), /already wait/);
+  w.agent.gate.setRules([{ action: '*', effect: 'allow' }]);
+  const [first] = (await w.ask('/owner/state', { cookie })).body.held;
+  assert.equal(first.action, 'memory.keep', 'an allow-everything rule still leaves it to the owner');
+  await w.ask('/owner/lock', { body: {}, cookie });
+  const refused = await w.ask('/owner/approve', { body: { id: first.id }, cookie });
+  const answer = refused.status === 202 ? await w.ask(`/owner/job?id=${refused.body.job}`, { cookie }) : refused;
+  assert.equal(answer.status, 400);
+  assert.ok((await w.ask('/owner/state', { cookie })).body.held.some((r) => r.id === first.id), 'still waiting');
   w.close();
 });

@@ -1,8 +1,15 @@
 import { callConnector } from './gateway.js';
 import { ADDRESS, listed as mailListed } from './mail.js';
 import { AbilityError } from './trouble.js';
+import { friendly } from './when.js';
 
 const REPO = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/; // owner/name, as GitHub allows them
+// The most a replica's /ask takes.
+const QUESTION_CHARS = 2000;
+// A replica's answer is a few thousand characters. Past this it is not an answer, and the model is not given it all.
+const MAX_ANSWER_BYTES = 64 * 1024;
+const ANSWER_CHARS = 4000;
+const REPLICA_MS = 60_000;
 
 function words(value, label, max = 4000) {
   if (typeof value !== 'string' || !value.trim()) throw new AbilityError(`${label} is empty`);
@@ -31,6 +38,74 @@ function threadId(value) {
 function listed(repo, repos) {
   if (!REPO.test(repo ?? '') || !repos.includes(repo)) throw new AbilityError(`${repo} is not on the owner's list`);
   return repo;
+}
+
+// An https address kept as its origin, so a path pasted with it is dropped. Anything else is null.
+export function httpsOrigin(value) {
+  const clean = typeof value === 'string' ? value.trim() : '';
+  const url = URL.canParse(clean) ? new URL(clean) : null;
+  return url?.protocol === 'https:' ? url.origin : null;
+}
+
+// Likewise for replicas: the model may name an example here or an address on the owner's list, and nothing else.
+function replicaNamed(to, { examples, peers }) {
+  const name = String(to ?? '').trim();
+  if (examples?.has(name)) return name;
+  const origin = httpsOrigin(name);
+  if (!origin || !peers.includes(origin)) throw new AbilityError(`${name.slice(0, 100)} is not an example here or on the owner's list`);
+  return origin;
+}
+
+async function askExample(slug, question, examples) {
+  const example = examples?.get(slug);
+  if (!example) throw new AbilityError(`there is no example ${slug} here any more`);
+  return example.ask({ text: question });
+}
+
+// Server to server. The other replica checks Origin to keep out pages on other sites, and this is no page, so it names
+// the replica's own address. The body is the question alone, and no cookie is kept for it.
+async function askAddress(origin, question, fetchImpl) {
+  let response;
+  try {
+    response = await fetchImpl(`${origin}/ask`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ text: question }), redirect: 'error', signal: AbortSignal.timeout(REPLICA_MS) });
+  } catch (error) {
+    throw new AbilityError(`the replica at ${origin} could not be reached: ${error.message}`, { cause: error });
+  }
+  if (!response.ok) {
+    // Its reason is not passed on: those are someone else's words, and they would reach the model unmarked.
+    await response.body?.cancel();
+    throw new AbilityError(`the replica at ${origin} said no (${response.status})`);
+  }
+  return readAnswer(response, origin);
+}
+
+async function readAnswer(response, origin) {
+  const parts = [];
+  let size = 0;
+  try {
+    for await (const part of response.body ?? []) {
+      size += part.length;
+      if (size > MAX_ANSWER_BYTES) break;
+      parts.push(part);
+    }
+  } catch (error) {
+    throw new AbilityError(`the replica at ${origin} stopped answering: ${error.message}`, { cause: error });
+  }
+  if (size > MAX_ANSWER_BYTES) throw new AbilityError(`the replica at ${origin} sent more than an answer`);
+  try {
+    return JSON.parse(Buffer.concat(parts).toString('utf8'));
+  } catch (error) {
+    // Not with the parser's message: it quotes what it could not read.
+    throw new AbilityError(`the answer from ${origin} was not readable`, { cause: error });
+  }
+}
+
+// What the other replica said last on the thread it opened for the question.
+function replyOf(answer) {
+  if (answer?.state === 'held') return 'It waits for its owner\'s yes before it answers.';
+  const said = Array.isArray(answer?.messages) ? answer.messages.at(-1) : null;
+  if (answer?.state !== 'done' || said?.from !== 'replica' || typeof said.text !== 'string') throw new AbilityError('no answer came back');
+  return said.text.slice(0, ANSWER_CHARS);
 }
 
 export class GitHub {
@@ -70,7 +145,7 @@ const text = { type: 'string' };
 
 // Everything the replica can do. `check` cleans what the model asked for before the gate sees it, `what` is the line
 // the owner and the receipts read, and `words` names the part the owner may rewrite before saying yes.
-export function makeAbilities({ github, config, notes, reminders, slack, mail, now = () => new Date() }) {
+export function makeAbilities({ github, config, notes, reminders, slack, mail, mine = null, examples = null, fetchImpl = fetch, now = () => new Date() }) {
   const signed = (body, auto) => (auto && config.get().signature ? `${body}\n\n${config.get().signature}` : body);
   return {
     'github.comment': {
@@ -154,10 +229,41 @@ export function makeAbilities({ github, config, notes, reminders, slack, mail, n
         if (Number.isNaN(when.getTime()) || when <= now()) throw new AbilityError('the time must be in the future');
         return { at: when.toISOString(), reminder: words(reminder, 'the reminder', 500) };
       },
-      what: ({ at }) => `remind the owner at ${at}`,
+      what: ({ at }) => `remind you ${friendly(at, config.get().timeZone)}`,
       run: async ({ at, reminder }) => {
         reminders.append({ at, reminder });
         return `set for ${at}`;
+      },
+    },
+    // Only the question leaves: no facts, keys or cookies. What comes back is someone else's words.
+    'replica.ask': {
+      title: 'Ask another replica',
+      // Read each time the model is shown its tools, so it is offered only the replicas there are.
+      get about() {
+        const known = [...(examples?.list() ?? []).map(({ slug, name, role }) => `${slug} (${name}, ${role}, an example)`), ...config.get().peers];
+        return `Ask another replica one question and get its answer. Only the question is sent. \`to\` is one of: ${known.join('; ') || 'none yet'}.`;
+      },
+      words: 'question',
+      params: { type: 'object', properties: { to: text, question: text }, required: ['to', 'question'] },
+      check: ({ to, question }) => ({ to: replicaNamed(to, { examples, peers: config.get().peers }), question: words(question, 'the question', QUESTION_CHARS) }),
+      what: ({ to }) => (to.startsWith('https://') ? `ask the replica at ${to}` : `ask the example replica ${to}`),
+      run: async ({ to, question }) => replyOf(to.startsWith('https://') ? await askAddress(to, question, fetchImpl) : await askExample(to, question, examples)),
+      reads: true,
+    },
+    'memory.keep': {
+      title: 'Keep what an agent learned',
+      about: 'Keep a fact one of the owner\'s own agents proposed.',
+      words: 'object',
+      params: null, // proposed through the MCP door, never by the replica's own model
+      check: ({ subject, relation, object }) => ({ subject: words(subject, 'who', 160), relation: words(relation, 'what', 160), object: words(object, 'the rest', 160) }),
+      // Receipts and Slack carry this line for good, so it holds none of the fact; the owner reads the fact itself.
+      what: () => 'keep a fact an agent learned about you',
+      shown: ({ subject, relation, object }) => (subject === 'owner' ? `Keep "${relation} ${object}" about you` : `Keep "${subject} ${relation} ${object}"`),
+      neverAlone: 'what an agent learned always needs your yes',
+      run: async (fact, { actor }) => {
+        // Kept as the owner's yes, which it is. The memory is sealed, so this works only while the owner has it open.
+        mine.learn({ ...fact, source: 'approval', from: actor });
+        return 'kept';
       },
     },
     answer: {

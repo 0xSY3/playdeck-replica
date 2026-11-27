@@ -11,7 +11,7 @@ export const waiting = () => store.state.held.length + ideas().length;
 const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const face = (r) => {
   const app = appOf(r);
-  return h('span', { class: 'app-face' }, app ? logo(app, 18) : icon(r.actor === 'owner' ? 'user' : 'globe', 17));
+  return h('span', { class: 'app-face' }, app ? logo(app, 18) : icon(r.actor === 'owner' ? 'user' : r.actor.startsWith('agent:') ? 'bot' : 'globe', 17));
 };
 
 export function heldCard(r) {

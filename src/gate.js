@@ -69,10 +69,22 @@ export class Gate {
     return this.#run({ actor, action, params, why });
   }
 
-  async #run({ id, actor, action, params, why }) {
+  // The owner's own click on their page is their yes, so nothing waits and no one is asked. A rule that says no still
+  // stops it, and it leaves a receipt like any other act.
+  async byOwner({ action, params }) {
+    const actor = 'owner';
+    const { effect, why } = decide(this.rules, { action, actor, usedToday: this.#usedToday(action, actor) });
+    if (effect === 'deny') {
+      this.receipts.add('refused', { ...this.#detail({ actor, action, params }), why });
+      return { state: 'refused', why };
+    }
+    return this.#run({ actor, action, params, why: 'asked by the owner on their page', auto: false });
+  }
+
+  async #run({ id, actor, action, params, why, auto = !id }) {
     const detail = { ...(id && { id }), ...this.#detail({ actor, action, params }), why };
     try {
-      const result = await this.actions[action](params, { actor, auto: !id });
+      const result = await this.actions[action](params, { actor, auto });
       this.receipts.add('done', detail);
       return { state: 'done', result };
     } catch (error) {

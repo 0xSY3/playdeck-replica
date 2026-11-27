@@ -1,10 +1,13 @@
 import { brand, onEnter, showGate, unlockForm } from './arrive.js';
 import { drawApps } from './page-apps.js';
+import { drawMachine } from './page-machine.js';
 import { drawMemory } from './page-memory.js';
 import { drawNeeds, waiting } from './page-needs.js';
 import { drawPublic } from './page-public.js';
 import { drawReceipts } from './page-receipts.js';
+import { drawReplicas } from './page-replicas.js';
 import { drawRules } from './page-rules.js';
+import { drawSaves } from './page-saves.js';
 import { drawToday, isTalking } from './page-today.js';
 import { act, apps, by, load, receiptWords, set, store } from './store.js';
 import { $, SignedOut, at, button, call, doing, h, icon, lasting, logo, onSignedOut, plural, toast } from './ui.js';
@@ -17,6 +20,9 @@ const PAGES = [
   { group: 'Replica', id: 'needs', label: 'Needs you', mark: 'inbox', draw: drawNeeds, about: () => 'Nothing here happens until you say so', count: () => waiting() },
   { group: 'Replica', id: 'memory', label: 'Memory', mark: 'waypoints', draw: drawMemory, about: () => 'What it knows, where from, and who may hear it' },
   { group: 'Replica', id: 'public', label: 'Public page', short: 'Public', mark: 'globe', draw: drawPublic, about: () => 'Where other people talk to your replica' },
+  { group: 'Replica', id: 'replicas', label: 'Other replicas', short: 'Others', mark: 'users', draw: drawReplicas, about: () => 'Each one runs on its own computer and answers by its owner\'s rules' },
+  { group: 'Its computer', id: 'machine', label: 'Machine', mark: 'server', draw: drawMachine, about: () => 'A Fly.io Sprite that is yours alone' },
+  { group: 'Its computer', id: 'saves', label: 'Save points', short: 'Saves', mark: 'history', draw: drawSaves, about: () => 'The whole computer, saved. Go back to any of them' },
   { group: 'You', id: 'rules', label: 'Rules', mark: 'shield-check', draw: drawRules, about: () => 'Checked in plain code, outside the model' },
   { group: 'You', id: 'apps', label: 'Connections', short: 'Apps', mark: 'plug', draw: drawApps, about: () => 'Where it works and where it asks you' },
   { group: 'You', id: 'receipts', label: 'Receipts', mark: 'receipt-text', draw: drawReceipts, about: () => 'Everything it did or refused' },
@@ -52,6 +58,8 @@ function drawPage() {
 
 function draw() {
   $('app').classList.toggle('no-rail', !current.rail);
+  // Each page has its own colour; the page, its header and its place in the list take it from here.
+  $('app').dataset.page = current.id;
   drawNav();
   drawTop();
   drawRail();
@@ -67,6 +75,9 @@ store.changed = ({ rail = false } = {}) => {
 
 async function enter() {
   await load();
+  // "Tomorrow" is counted in the owner's zone, which only their browser knows.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (zone && zone !== store.state.settings.timeZone) call('/owner/settings', { timeZone: zone }).catch((error) => console.warn(error.message));
   $('gate').hidden = true;
   $('app').hidden = false;
   draw();
@@ -98,9 +109,10 @@ function drawNav() {
     }),
   ]));
   const { name } = store.state.owner;
+  const { awake } = store.state;
   $('who').replaceChildren(
-    h('span', { class: 'face' }, name.charAt(0).toUpperCase()),
-    h('span', { class: 'who' }, h('b', {}, name), h('small', {}, icon('key-round', 12), 'Owner')),
+    h('img', { class: 'face face-img', src: '/face.svg', width: 38, height: 38, alt: '' }),
+    h('span', { class: 'who' }, h('b', {}, name), h('small', { class: `who-state ${awake.held ? '' : 'who-rest'}` }, awake.held ? 'Awake' : 'Naps when idle')),
     h('button', { class: 'bare', type: 'button', title: 'Sign out', 'aria-label': 'Sign out', onclick: doing(async () => { await call('/owner/sign-out', {}); await showGate(); }) }, icon('log-out', 16)),
   );
 }
@@ -108,8 +120,8 @@ function drawNav() {
 function drawTop() {
   const { awake } = store.state;
   $('top').replaceChildren(
-    h('h1', {}, current.label),
-    h('p', {}, current.about()),
+    h('span', { class: 'top-mark' }, icon(current.mark, 20)),
+    h('div', { class: 'top-words' }, h('h1', {}, current.label), h('p', {}, current.about())),
     h('button', { type: 'button', class: `pulse ${awake.held ? 'pulse-on' : ''}`, title: `No restart for ${lasting(Math.floor(awake.up / 60))}`, onclick: store.panel }, h('i', {}), awake.held ? 'Awake day and night' : 'Sleeps when idle'),
     h('button', { class: 'square', type: 'button', title: 'Light or dark', 'aria-label': 'Light or dark', onclick: turnTheme }, icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 16)),
   );
