@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { friendly, spelledOut, zoneOf } from '../src/when.js';
+import { dayOf, friendly, spelledOut, zoneOf } from '../src/when.js';
 
 // 04:27 in India on 27 Nov is still 26 Nov on the server's clock: the case that made "tomorrow" land a day early.
 const lateNight = new Date('2026-11-26T22:57:00Z');
@@ -13,6 +13,11 @@ test('a known zone is kept and anything else becomes UTC', () => {
 test('the model is told the owner\'s own day and offset', () => {
   assert.equal(spelledOut(lateNight, 'Asia/Kolkata'), 'Friday 27 November 2026, 04:27 in Asia/Kolkata (UTC+05:30)');
   assert.equal(spelledOut(lateNight, 'nowhere'), 'Thursday 26 November 2026, 22:57 in UTC (UTC+00:00)');
+});
+
+test('for a stranger the model is told the owner\'s day, and neither the hour nor the zone', () => {
+  assert.equal(dayOf(lateNight, 'Asia/Kolkata'), 'Friday 27 November 2026');
+  assert.equal(dayOf(lateNight, 'nowhere'), 'Thursday 26 November 2026');
 });
 
 test('a time for people is short and local', () => {

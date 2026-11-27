@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { familyDinner } from './dinner.js';
 import { callConnector, listConnectors } from './gateway.js';
 import { Model, ModelError } from './model.js';
-import { spelledOut } from './when.js';
+import { dayOf, spelledOut } from './when.js';
 
 // The real model answers for Alex, the made-up person of /demo, from Alex's facts and nothing of this replica's owner.
 // scripts/make-demo.mjs makes the pages' state from the same file, so the pages and the answers know the same person.
@@ -182,8 +182,12 @@ export class DemoTalk {
     throw new DemoError('no such question');
   }
 
-  #who() {
-    return `You are the replica of ${ALEX.name}: you stand in for them while they are away. About them, in their own words: ${ALEX.about} For ${ALEX.name} it is now ${spelledOut(this.now(), ALEX.timeZone)}; count "today" and "tomorrow" from that. ${MADE_UP}`;
+  // As in replica.js: the hour and the zone only when the person stands in for Alex, the day alone for a visitor.
+  #who({ clock = false } = {}) {
+    const when = clock
+      ? `For ${ALEX.name} it is now ${spelledOut(this.now(), ALEX.timeZone)}; count "today" and "tomorrow" from that.`
+      : `For ${ALEX.name} today is ${dayOf(this.now(), ALEX.timeZone)}; count "today" and "tomorrow" from that. Where they are and what time it is for them you know only if it is said below.`;
+    return `You are the replica of ${ALEX.name}: you stand in for them while they are away. About them, in their own words: ${ALEX.about} ${when} ${MADE_UP}`;
   }
 
   async #chat(body) {
@@ -191,7 +195,7 @@ export class DemoTalk {
     const facts = factsFrom(body.facts, ALL);
     const turns = turnsFrom(body.history);
     const system = [
-      `${this.#who()} You are talking with ${ALEX.name} now: the person trying the demo stands in for them.`,
+      `${this.#who({ clock: true })} You are talking with ${ALEX.name} now: the person trying the demo stands in for them.`,
       CHAT,
       `Their repositories: ${ALEX.repos.join(', ')}. The open issues:\n${ISSUES}`,
       FENCE_RULE,

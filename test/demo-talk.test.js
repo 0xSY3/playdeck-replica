@@ -75,6 +75,9 @@ test('the demo answers for Alex with the host\'s model, and nothing else of the 
   assert.match(chat, /acme\/site#41/);
   assert.ok(visitor.includes('founder of Tide') && visitor.includes('made-up person'));
   for (const object of ['never takes calls before', 'Northwind', 'Lisbon, Portugal']) assert.ok(!visitor.includes(object), object);
+  // Where Alex lives is not open, so the zone their day is counted in is not told to a visitor's model either.
+  assert.ok(chat.includes('Europe/Lisbon'));
+  for (const part of ['Europe/Lisbon', 'Lisbon', 'UTC+']) assert.ok(!visitor.includes(part), part);
 });
 
 test('the person\'s own facts and the end of the talk come along fenced, within bounds', async (t) => {

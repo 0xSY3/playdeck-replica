@@ -1,7 +1,7 @@
 import { abilityNamed, toolsFor } from './abilities.js';
 import { factHas } from './leaveout.js';
 import { LockedError } from './sealed.js';
-import { spelledOut } from './when.js';
+import { dayOf, spelledOut } from './when.js';
 
 const MAX_STEPS = 6;
 const MAX_FACTS = 60;
@@ -26,10 +26,15 @@ export class Replica {
     Object.assign(this, { model, gate, abilities, mine, open, owner, config, now });
   }
 
-  #who() {
+  // Only the owner's own talk is told their hour and zone. Whatever is written for someone else, an answer or a draft,
+  // is told the day alone: the zone says where the owner is, and that is theirs to open like any other fact.
+  #who({ clock = false } = {}) {
     const name = this.owner()?.name ?? 'the owner';
     const { about, timeZone } = this.config.get();
-    return `You are the replica of ${name}: you stand in for them while they are away.${about ? ` About them, in their own words: ${about}` : ''} For ${name} it is now ${spelledOut(this.now(), timeZone)}; count "today" and "tomorrow" from that, and write times with that offset.`;
+    const when = clock
+      ? `For ${name} it is now ${spelledOut(this.now(), timeZone)}; count "today" and "tomorrow" from that, and write times with that offset.`
+      : `For ${name} today is ${dayOf(this.now(), timeZone)}; count "today" and "tomorrow" from that. Where they are and what time it is for them you know only if it is said below.`;
+    return `You are the replica of ${name}: you stand in for them while they are away.${about ? ` About them, in their own words: ${about}` : ''} ${when}`;
   }
 
   #fromMine(pick) {
@@ -103,7 +108,7 @@ export class Replica {
   async talk({ text, history = [] }) {
     const { repos, mailAccount } = this.config.get();
     const system = [
-      `${this.#who()} You are talking with them now.`,
+      `${this.#who({ clock: true })} You are talking with them now.`,
       'Answer in a few plain sentences. When they ask for something to be done, use a tool. A tool result with state "held" means it waits on this page with its own Approve button: say so in one short sentence, do not ask for a yes in the talk, and never say a held thing was done. What they tell you about themselves is learned by itself after each message, with no tool.',
       repos.length ? `Their repositories: ${repos.join(', ')}.` : 'No repositories are listed yet.',
       'If you do not know, say so. Never make up facts, numbers or links.',

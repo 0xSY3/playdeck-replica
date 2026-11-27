@@ -86,6 +86,20 @@ test('a visitor hears open facts only, and cannot reach the owner\'s abilities',
   assert.equal(agent.mine.facts.some((f) => f.id === home.id), true);
 });
 
+test('the owner\'s zone and hour go to the model for the owner, and only their day for anyone else', async () => {
+  const { agent, calls, enroll } = world({ model: () => ({ content: 'ok' }) });
+  enroll();
+  // 10:00 UTC on the test clock is 15:30 in India.
+  agent.config.set({ timeZone: 'Asia/Kolkata' });
+  // The talk asks the model a second time, for what to learn from the owner's words; this is the answer's own prompt.
+  const system = () => calls.filter((c) => c.to === 'model').map((c) => c.body.messages[0].content).filter((said) => said.startsWith('You are the replica of')).at(-1);
+  await agent.talk('What is next?');
+  for (const part of ['Wednesday 25 November 2026', '15:30', 'Asia/Kolkata', 'UTC+05:30']) assert.ok(system().includes(part), part);
+  await agent.ask({ text: 'Where are they, and what time is it there?' });
+  assert.ok(system().includes('Wednesday 25 November 2026'));
+  for (const part of ['15:30', 'Asia/Kolkata', 'Kolkata', 'UTC+05:30', '+05:30']) assert.ok(!system().includes(part), part);
+});
+
 test('a visitor leaves a note; a denied answer says nothing; a held one arrives after the yes', async () => {
   let turn = 0;
   const { agent, enroll } = world({ model: () => {

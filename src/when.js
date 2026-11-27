@@ -20,10 +20,15 @@ function offset(date, zone) {
   return part?.value === 'GMT' ? 'UTC+00:00' : (part?.value ?? 'GMT').replace('GMT', 'UTC');
 }
 
+// The owner's day in words, and nothing else: no hour and no zone, which would say where the owner is.
+export function dayOf(date, zone) {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: zoneOf(zone), weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(date).replace(',', '');
+}
+
 // For the model: the whole date in words, so "tomorrow" and "Friday" are counted from the owner's day, not the server's.
 export function spelledOut(date, zone) {
   const z = zoneOf(zone);
-  const day = new Intl.DateTimeFormat('en-GB', { timeZone: z, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(date).replace(',', '');
+  const day = dayOf(date, z);
   const clock = new Intl.DateTimeFormat('en-GB', { timeZone: z, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
   return `${day}, ${clock} in ${z} (${offset(date, z)})`;
 }
