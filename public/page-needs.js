@@ -60,9 +60,9 @@ const HOW = [
   ['hand', 'You decide here', 'Approve, change or decline. A change teaches it.'],
 ];
 
-// What came of earlier drafts, so the page says something when nothing waits.
-function lately() {
-  const decided = store.state.receipts.last.filter((r) => ['done', 'declined', 'refused', 'failed'].includes(r.kind)).slice(0, 6);
+// What came of earlier drafts, so the page says something when nothing waits, and beside a draft that does.
+function lately(most = 6) {
+  const decided = store.state.receipts.last.filter((r) => ['done', 'declined', 'refused', 'failed'].includes(r.kind)).slice(0, most);
   if (!decided.length) return null;
   return h('section', {}, h('h2', { class: 'sub' }, 'Decided lately'), h('ul', { class: 'list' }, ...decided.map((r) => {
     const { text, chip, tone, app, mark } = receiptWords(r);
@@ -90,6 +90,7 @@ export function drawNeeds() {
   const now = held.find((r) => r.id === chosen) ?? held[0];
   return h('div', { class: 'split' },
     h('div', { class: 'split-list', 'data-keep': 'needs' }, h('h2', { class: 'sub' }, plural(held.length, 'draft')),
-      h('ul', { class: 'asks' }, ...held.map((r) => h('li', {}, h('button', { type: 'button', 'aria-current': r === now ? 'true' : false, onclick: () => { chosen = r.id; store.changed(); } }, face(r), h('span', {}, h('b', {}, upper(r.what)), h('small', {}, `${person(r.actor)}, ${at(r.at)}`))))))),
-    h('div', { class: 'split-main', 'data-keep': 'held' }, heldCard(now), ...list.map(ideaCard), notesBox));
+      h('ul', { class: 'asks' }, ...held.map((r) => h('li', {}, h('button', { type: 'button', 'aria-current': r === now ? 'true' : false, onclick: () => { chosen = r.id; store.changed(); } }, face(r), h('span', {}, h('b', {}, upper(r.what)), h('small', {}, `${person(r.actor)}, ${at(r.at)}`)))))),
+      h('section', { class: 'how-steps' }, h('h2', { class: 'sub' }, 'How a draft gets here'), h('ol', {}, ...HOW.map(([mark, head, text]) => h('li', {}, h('span', { class: 'how-mark' }, icon(mark, 17)), h('div', {}, h('b', {}, head), h('p', {}, text))))))),
+    h('div', { class: 'split-main', 'data-keep': 'held' }, heldCard(now), ...list.map(ideaCard), h('div', { class: 'needs-more' }, notesBox, lately(4))));
 }

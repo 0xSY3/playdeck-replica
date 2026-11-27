@@ -25,7 +25,7 @@ const sourceName = (fact) => (fact.source === 'profile' ? siteOf(fact.from) : fa
 
 function factRow({ fact, isOpen }) {
   const from = fact.source === 'profile' ? `from ${fact.from}, you kept it` : SOURCES[fact.source];
-  return h('li', {}, h('span', { class: 'app-face' }, sourceMark(fact)),
+  return h('li', {}, h('span', { class: `app-face from-${fact.source}` }, sourceMark(fact)),
     h('div', {}, h('p', {}, ...sentence(fact)), h('small', {}, `${from}${fact.times > 1 ? `, ${fact.times} times` : ''}, ${at(fact.last)}`)),
     h('div', { class: 'row-end' },
       h('button', { class: `pill ${isOpen ? 'pill-open' : ''}`, type: 'button', title: isOpen ? 'Anyone who asks may hear this. Press to close it.' : 'Only you hear this. Press to let anyone hear it.', onclick: doing(() => act('/owner/open', { id: fact.id, open: !isOpen }, isOpen ? 'Only you hear it now' : 'Anyone may hear it now')) }, icon(isOpen ? 'globe' : 'lock', 13), isOpen ? 'Anyone' : 'Only you'),
@@ -38,12 +38,12 @@ function sources(facts) {
     const name = sourceName(f);
     counts.set(name, { fact: f, count: (counts.get(name)?.count ?? 0) + 1 });
   });
-  return h('ul', { class: 'sources' }, ...[...counts].sort((a, b) => b[1].count - a[1].count).map(([name, { fact, count }]) => h('li', {}, sourceMark(fact, 15), name, h('b', {}, String(count)))));
+  return h('ul', { class: 'sources' }, ...[...counts].sort((a, b) => b[1].count - a[1].count).map(([name, { fact, count }]) => h('li', { class: `from-${fact.source}` }, sourceMark(fact, 15), name, h('b', {}, String(count)))));
 }
 
 function teach() {
   const inputs = ['subject', 'relation', 'object'].map((name, i) => h('input', { name, required: true, maxlength: 160, placeholder: ['Emma', 'works at', 'Northwind'][i], 'aria-label': ['Who or what', 'Link', 'What'][i] }));
-  return h('form', { class: 'card stack', onsubmit: doing(() => act('/owner/learn', Object.fromEntries(inputs.map((i) => [i.name, i.value])), 'Learned')) },
+  return h('form', { class: 'card stack teach', onsubmit: doing(() => act('/owner/learn', Object.fromEntries(inputs.map((i) => [i.name, i.value])), 'Learned')) },
     h('b', {}, 'Teach it one thing'), h('div', { class: 'triple' }, ...inputs), button('Teach', { look: 'main', mark: 'plus', type: 'submit' }));
 }
 
@@ -117,7 +117,7 @@ export function drawMemory() {
   const drawn = facts.filter((f) => !choiceOf(f.relation));
   return [
     h('div', { class: 'wide-column' },
-      drawn.length ? h('section', { class: 'card map-card' }, h('header', {}, sources(facts), h('small', {}, `${plural(facts.length, 'fact')}, encrypted on disk with your key`)), h('div', { class: 'map-box' }, drawGraph(drawn, { onPick: tell }))) : null,
+      drawn.length ? h('section', { class: 'card map-card' }, h('header', {}, sources(facts), h('span', { class: `chip ${memory.unlocked ? 'chip-green' : ''}` }, icon(memory.unlocked ? 'lock-open' : 'lock', 13), `${plural(facts.length, 'fact')}, encrypted on disk with your key`)), h('div', { class: 'map-box' }, drawGraph(drawn, { onPick: tell }))) : null,
       h('div', { class: 'two' },
         h('section', { class: 'facts' },
           h('div', { class: 'tools' }, h('label', { class: 'search' }, icon('search', 15), box), choices('Which facts', [['all', 'All', count('all')], ['mine', 'Only you', count('mine')], ['open', 'Anyone', count('open')], ['style', 'How you write', count('style')]], filter, pick, 'seg-plain')),

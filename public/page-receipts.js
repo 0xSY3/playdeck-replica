@@ -7,6 +7,16 @@ let chosen = null;
 
 const brief = (hash) => `${hash.slice(0, 4)}…${hash.slice(-4)}`;
 
+// This receipt with its neighbours, three in all, each holding the fingerprint of the one below it.
+function chain(r) {
+  const { last } = store.state.receipts;
+  const near = [r.n + 1, r.n, r.n - 1, r.n - 2].map((n) => last.find((x) => x.n === n)).filter(Boolean).slice(0, 3);
+  return h('ol', { class: 'chain', 'aria-label': 'Its place in the chain' }, ...near.flatMap((x, i) => [
+    i ? h('li', { class: 'chain-link' }, icon('link', 13), `holds ${brief(x.hash)}`) : null,
+    h('li', { class: `chain-block ${x === r ? 'chain-this' : ''}` }, h('span', { class: 'chain-n' }, String(x.n)), h('span', { class: 'chain-text' }, receiptWords(x).text), h('code', {}, brief(x.hash))),
+  ]));
+}
+
 function detail(r) {
   const words = receiptWords(r);
   const rows = [
@@ -14,13 +24,12 @@ function detail(r) {
     ['Why', r.detail?.why],
     ['For', r.detail?.actor ? by(r.detail.actor) : null],
     ['When', new Date(r.at).toLocaleString([], { dateStyle: 'long', timeStyle: 'medium' })],
-    ['Number', String(r.n)],
     ['Words', r.detail?.words ? `${brief(r.detail.words)}, a fingerprint` : null],
-    ['Before it', brief(r.prev)],
-    ['Its own', brief(r.hash)],
   ].filter(([, value]) => value);
-  return h('aside', { class: 'receipt' }, h('small', {}, 'Receipt ', h('code', {}, brief(r.hash))), h('h2', {}, words.text), h('dl', {}, ...rows.flatMap(([label, value]) => [h('dt', {}, label), h('dd', {}, value)])),
-    h('p', { class: 'receipt-foot' }, 'Each receipt carries the fingerprint of the one before it. Change one and every later one stops fitting.'));
+  return h('aside', { class: `receipt receipt-${words.tone || 'you'}` },
+    h('header', { class: 'receipt-head' }, h('span', { class: 'receipt-mark' }, words.app ? logo(words.app, 20) : icon(words.mark, 20)), h('div', {}, h('small', {}, `Receipt ${r.n}`), h('h2', {}, words.text))),
+    h('dl', {}, ...rows.flatMap(([label, value]) => [h('dt', {}, label), h('dd', {}, value)])),
+    h('section', { class: 'chain-box' }, chain(r), h('p', { class: 'receipt-foot' }, 'Each receipt carries the fingerprint of the one before it. Change one and every later one stops fitting.')));
 }
 
 export function drawReceipts() {

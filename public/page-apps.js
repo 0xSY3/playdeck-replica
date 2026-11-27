@@ -9,7 +9,7 @@ const line = (text) => h('p', { class: 'soft' }, text);
 
 function appCard(id, on, state, ...inside) {
   const app = apps().find((a) => a.id === id);
-  return h('section', { class: 'card app-card' }, h('header', {}, h('span', { class: 'tile' }, logo(id, 22)), h('div', {}, h('b', {}, app.name), h('small', {}, app.does)), h('span', { class: `chip ${on ? 'chip-green' : ''}` }, state)), ...inside);
+  return h('section', { class: `card app-card app-${id}` }, h('header', {}, h('span', { class: 'tile' }, logo(id, 22)), h('div', {}, h('b', {}, app.name), h('small', {}, app.does)), h('span', { class: `chip ${on ? 'chip-green' : ''}` }, state)), ...inside);
 }
 
 function github() {
