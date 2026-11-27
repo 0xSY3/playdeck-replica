@@ -101,3 +101,7 @@ Connectors are set up in the Sprites dashboard and granted to Sprites with the l
 - The faces in `public/face.svg` and `public/people/` are in the Notionists style by Zoish, under CC0 1.0
   (https://heyzoish.gumroad.com/l/notionists), drawn with DiceBear by Florian Körner, under the MIT License.
 - The logos in `public/apps` belong to the services they stand for and only mark connections to them.
+
+## Licence
+
+The code is under the MIT License, see `LICENSE`. The fonts, icons, faces and logos listed above keep their own licences.
