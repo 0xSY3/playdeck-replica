@@ -15,6 +15,9 @@ screens are laid out were Playdeck's before the event, and the pages here were w
   do there is sent.
 - https://playdeck-b6vx3.sprites.app: the first replica's public page. It takes messages only while its owner has opened
   it.
+- https://playdeck-b6vx3.sprites.app/e/noor-haddad, `/e/ines-valcourt`, `/e/aiyana-brooks`, `/e/juno-abara`: example
+  replicas of four made-up people, each with its own facts and rules. Each page says it is an example, and so does the
+  replica when asked.
 
 ## What it does
 
@@ -38,6 +41,22 @@ screens are laid out were Playdeck's before the event, and the pages here were w
 - Public page: visitors talk to the replica there. They get only the facts the owner opened, and no tools but
   leaving a note. It is closed until the owner opens it.
 - Asking: on the page, on Telegram (approve, decline, or answer in your own words) or on Slack.
+
+Because it has a computer of its own:
+
+- Machine: the owner sees its Sprite, its services, disk and memory, and a sleep diary drawn from the gaps in its own
+  heartbeat (`src/machine.js`, `src/sleep.js`). No paths, commands or settings of the machine are shown.
+- Save points: the whole machine is saved with a Sprites checkpoint before each act the owner approves, once a night,
+  and before each deploy. Going back needs a fresh touch of the passkey, saves the present first, and is refused for a
+  save point older than the last new recovery key, which would bring the old key back. `scripts/deploy.sh` goes back by
+  itself when the new code does not start.
+- Family dinner: one question, answered by today's replica and by its past selves, each from the facts that were open in
+  its save point and are still open today (`src/dinner.js`).
+- Other replicas: the owner asks an example replica, or any replica by its address. Only the question is sent, and the
+  answer comes from the other replica's open facts under its owner's rules.
+- Your coding agents: an MCP door at `/mcp` (`src/mcp.js`). The owner connects Cursor, Codex or any MCP client on the
+  Connections page and gets a key once; the machine keeps only its hash. An agent can ask about the owner, answered from
+  open facts and the owner's way of writing, and propose a fact, which waits in Needs you until the owner keeps it.
 
 ## What you still trust
 
@@ -75,4 +94,6 @@ Connectors are set up in the Sprites dashboard and granted to Sprites with the l
 - `public/geist.woff2` is Geist, by Vercel, and `public/fraunces.woff2` a cut of Fraunces, by Undercase Type. Both are
   under the SIL Open Font License 1.1 (https://openfontlicense.org).
 - The line icons in `public/icons.js` are from Lucide, under the ISC License (https://lucide.dev/license).
+- The faces in `public/face.svg` and `public/people/` are in the Notionists style by Zoish, under CC0 1.0
+  (https://heyzoish.gumroad.com/l/notionists), drawn with DiceBear by Florian Körner, under the MIT License.
 - The logos in `public/apps` belong to the services they stand for and only mark connections to them.
