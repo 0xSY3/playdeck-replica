@@ -1,5 +1,5 @@
 import { titleOf } from './page-saves.js';
-import { act, apps, load, store, wakeWords } from './store.js';
+import { apps, load, store, wakeWords } from './store.js';
 import { at, blank, button, call, doing, h, icon, lasting, loading, logo, plural, svg, toast } from './ui.js';
 
 const DAY_MS = 86_400_000;
@@ -13,6 +13,8 @@ let asking = false;
 let shownSecret = null;
 // 'new' or 'off' while the owner is asked to confirm: either one stops the webhook already set up on GitHub.
 let hookSure = null;
+// The page is drawn again from nothing on every change, so the fold of webhook settings is remembered here.
+let isSettingsOpen = false;
 
 export function readMachine({ force = false } = {}) {
   if (asking || (!force && machine && Date.now() - machine.seen < FRESH_MS)) return;
@@ -100,59 +102,132 @@ function hero({ name, url, version, up }) {
 
 const copy = (label, text) => button(label, { mark: 'copy', onclick: doing(async () => { await navigator.clipboard.writeText(text); toast('Copied'); }) });
 
-// What goes into the form at GitHub: the repository's Settings, Webhooks, Add webhook.
-const steps = (address, secret) => h('dl', { class: 'hook-steps' },
-  h('dt', {}, 'Payload URL'), h('dd', {}, h('code', {}, address)),
+// What goes into the form at GitHub: the repository's Settings, Webhooks, Add webhook. The address has a row of its
+// own on the card, so only the panel that shows the secret once repeats it here.
+const steps = (secret, address) => h('dl', { class: 'hook-steps' },
+  address ? [h('dt', {}, 'Payload URL'), h('dd', {}, h('code', {}, address))] : null,
   h('dt', {}, 'Content type'), h('dd', {}, h('code', {}, 'application/json')),
   h('dt', {}, 'Secret'), h('dd', {}, secret),
   h('dt', {}, 'Events'), h('dd', {}, 'Let me select: Issues, Issue comments'));
 
-function hookSetup({ on, since }, address) {
-  const make = doing(async () => {
-    hookSure = null;
-    shownSecret = (await call('/owner/hook-secret', {})).secret;
-    await load();
-    store.changed();
-  });
-  if (shownSecret) {
-    return h('div', { class: 'key-once' },
-      h('p', {}, h('b', {}, 'Add a webhook in each repository\'s settings on GitHub.'), ' The secret is shown this once; a lost one is replaced, not shown again.'),
-      steps(address, h('code', { class: 'hook-secret' }, shownSecret)),
-      h('div', { class: 'row' }, copy('Copy secret', shownSecret), copy('Copy URL', address), button('Done', { look: 'plain', onclick: () => { shownSecret = null; store.changed(); } })));
-  }
-  // GitHub's calls about issues are let go while nothing is watched.
-  const { watching, repos } = store.state.settings;
-  const note = watching && repos.length ? null : h('p', { class: 'hook-note' }, icon('eye', 14), 'It looks only at the repositories listed on ', button('Connections', { look: 'linky', onclick: () => store.go('apps') }), ', while Watch them is on.');
-  if (!on) {
-    return h('div', { class: 'hook-off' },
-      h('p', {}, 'Asleep it spends no credit, but it sees nothing new until something wakes it. Give GitHub a secret, and each new issue or comment wakes it at once.'),
-      note,
-      h('div', { class: 'row' }, button('Make a secret', { look: 'main', mark: 'key-round', onclick: make })));
-  }
-  const ask = (which) => () => { hookSure = which; store.changed(); };
-  const turnOff = doing(async () => {
-    hookSure = null;
-    await act('/owner/hook-off', {}, 'GitHub can no longer wake it');
-  });
-  const sure = hookSure && h('div', { class: 'hook-sure' },
-    h('p', {}, hookSure === 'new'
+async function makeSecret() {
+  hookSure = null;
+  shownSecret = (await call('/owner/hook-secret', {})).secret;
+  await load();
+  store.changed();
+}
+
+async function turnOff() {
+  hookSure = null;
+  await call('/owner/hook-off', {});
+  // The switch can be pressed while a new secret is still on screen. Turned off, that secret opens nothing, so it goes.
+  shownSecret = null;
+  await load();
+  store.changed();
+  toast('GitHub can no longer wake it');
+}
+
+function hookQuestion() {
+  const isNew = hookSure === 'new';
+  return h('div', { class: 'hook-sure' },
+    h('p', {}, isNew
       ? 'The webhooks on GitHub stop working until you paste the new secret into each of them.'
       : 'GitHub\'s calls will be refused, and it sees new issues only while it is awake.'),
     h('div', { class: 'row' },
-      button(hookSure === 'new' ? 'Make a new secret' : 'Turn off', { look: 'main', onclick: hookSure === 'new' ? make : turnOff }),
-      button('Keep it', { look: 'plain', onclick: ask(null) })));
-  return h('div', { class: 'hook-on' },
-    steps(address, `Made ${at(since)}, shown once`),
-    note,
-    sure || h('div', { class: 'row' }, copy('Copy URL', address), button('New secret', { mark: 'key-round', onclick: ask('new') }), button('Turn off', { look: 'plain', onclick: ask('off') })));
+      button(isNew ? 'Make a new secret' : 'Turn off', { look: 'main', onclick: doing(isNew ? makeSecret : turnOff) }),
+      button('Keep it', { look: 'plain', onclick: () => { hookSure = null; store.changed(); } })));
+}
+
+function hookSwitch(isOn) {
+  const flip = doing(async ({ target }) => {
+    if (isOn) {
+      // Turning off waits for a yes, so the switch goes on showing On until the owner gives it.
+      target.checked = true;
+      hookSure = 'off';
+      store.changed();
+      return;
+    }
+    try {
+      await makeSecret();
+    } catch (error) {
+      target.checked = false;
+      throw error;
+    }
+  });
+  return h('label', { class: 'toggle' }, h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'GitHub may wake it', checked: isOn, onchange: flip }));
+}
+
+function secretOnce(address) {
+  return h('div', { class: 'key-once' },
+    h('p', {}, h('b', {}, 'Add a webhook in each repository\'s settings on GitHub.'), ' The secret is shown this once; a lost one is replaced, not shown again.'),
+    steps(h('code', { class: 'hook-secret' }, shownSecret), address),
+    h('div', { class: 'row' }, copy('Copy secret', shownSecret), copy('Copy URL', address), button('Done', { look: 'plain', onclick: () => { shownSecret = null; store.changed(); } })));
+}
+
+// GitHub's calls about issues are let go while nothing is watched.
+function hookNote() {
+  const { watching, repos } = store.state.settings;
+  if (watching && repos.length) return null;
+  return h('p', { class: 'hook-note' }, icon('eye', 14), 'It looks only at the repositories listed on ', button('Connections', { look: 'linky', onclick: () => store.go('apps') }), ', while Watch them is on.');
+}
+
+function hookOff() {
+  return h('div', { class: 'hook-off' },
+    h('p', {}, 'Asleep it spends no credit, but it sees nothing new until something wakes it. Give GitHub a secret, and each new issue or comment wakes it at once.'),
+    hookNote(),
+    h('div', { class: 'row' }, button('Make a secret', { look: 'main', mark: 'key-round', onclick: doing(makeSecret) })));
+}
+
+// The server writes 0 for a call that found it already up, and a record without the figure counts the same.
+const secondsAsleep = ({ asleepFor }) => (asleepFor > 0 ? asleepFor : 0);
+
+// Rounded as wakeWords rounds it (store.js), so a wake reads the same here as among the receipts.
+const sleepInWords = (seconds) => lasting(Math.round(seconds / 60));
+
+// The server hands over only its newest few wakes (WAKES_SHOWN in src/hooks.js), so this says "the last" and never a
+// total since the secret was made.
+function wakeSummary(wakes, longest) {
+  const isOnly = wakes.length === 1;
+  const these = h('b', {}, isOnly ? 'the last wake' : `the last ${wakes.length} wakes`);
+  if (!longest) return h('p', { class: 'hook-sum' }, 'It was already awake for ', these, '.');
+  const asleep = h('b', {}, sleepInWords(longest));
+  if (isOnly) return h('p', { class: 'hook-sum' }, 'Before ', these, ' it slept ', asleep, '.');
+  return h('p', { class: 'hook-sum' }, 'Of ', these, ', the longest sleep before a call was ', asleep, '.');
+}
+
+function wakeRow(wake, longest) {
+  const { what, slept } = wakeWords(wake);
+  const seconds = secondsAsleep(wake);
+  const share = longest ? seconds / longest : 0;
+  // The words beside the bar say the same, so the bar is kept from being read out.
+  const bar = h('div', { class: seconds ? 'hook-bar' : 'hook-bar hook-bar-none', 'aria-hidden': 'true' }, h('i', {}));
+  // Set through the style object: the page's policy refuses style attributes.
+  bar.style.setProperty('--w', `${(share * 100).toFixed(1)}%`);
+  return h('li', {},
+    h('div', { class: 'hook-who' }, h('span', { class: 'app-face' }, logo('github', 15)), h('div', {}, h('b', {}, what), h('small', {}, at(wake.at)))),
+    bar,
+    h('span', { class: 'hook-long' }, seconds ? `${sleepInWords(seconds)} asleep` : slept));
 }
 
 function wakeList(wakes) {
-  return h('div', { class: 'hook-wakes' }, h('h3', {}, 'Last wakes'),
-    wakes.length ? h('ul', {}, ...wakes.map((wake) => {
-      const { what, slept } = wakeWords(wake);
-      return h('li', {}, h('span', { class: 'app-face' }, logo('github', 16)), h('div', {}, h('b', {}, what), h('small', {}, `${at(wake.at)}, ${slept}`)));
-    })) : h('p', { class: 'soft' }, 'No call from GitHub yet.'));
+  if (!wakes.length) return [h('p', { class: 'soft' }, 'No call from GitHub yet.')];
+  const longest = Math.max(...wakes.map(secondsAsleep));
+  return [wakeSummary(wakes, longest), h('ul', { class: 'hook-slept' }, ...wakes.map((wake) => wakeRow(wake, longest)))];
+}
+
+function hookSettings(since) {
+  const newSecret = hookSure === 'new'
+    ? hookQuestion()
+    : h('div', { class: 'row' }, button('New secret', { mark: 'key-round', onclick: () => { hookSure = 'new'; store.changed(); } }));
+  return h('details', { class: 'hook-more', open: isSettingsOpen, ontoggle: ({ target }) => { isSettingsOpen = target.open; } },
+    h('summary', {}, 'Webhook settings', icon('chevron-right', 14)),
+    h('div', { class: 'stack' }, steps(`Made ${at(since)}, shown once`), newSecret));
+}
+
+function hookBody({ on, since, wakes }, address) {
+  if (shownSecret) return secretOnce(address);
+  if (!on) return hookOff();
+  return [...wakeList(wakes), hookNote(), h('div', { class: 'hook-address' }, h('code', {}, address), copy('Copy URL', address)), hookSettings(since)];
 }
 
 // The Sprite pattern itself: asleep it costs nothing, and a request to its address wakes it.
@@ -160,11 +235,13 @@ function wakeCard() {
   const { hook } = store.state;
   // The made-up owner of /demo has no hook until the demo's state gives it one.
   if (!hook) return null;
+  const subtitle = hook.on
+    ? 'Asleep it spends no credit. A new issue or comment wakes it at once.'
+    : 'Someone opens an issue or comments, GitHub calls this address, the Sprite wakes on the call, drafts a reply and naps again.';
   return h('section', { class: 'card hook-card' },
-    h('header', {}, h('span', { class: 'hook-mark' }, icon('alarm-clock', 18)),
-      h('div', {}, h('h2', {}, 'Wakes when GitHub calls'), h('small', {}, 'Someone opens an issue or comments, GitHub calls this address, the Sprite wakes on the call, drafts a reply and naps again.')),
-      h('span', { class: `chip ${hook.on ? 'chip-green' : ''}` }, hook.on ? 'On' : 'Off')),
-    h('div', { class: 'hook-body' }, hookSetup(hook, `${location.origin}/hooks/github`), wakeList(hook.wakes)));
+    h('header', {}, h('span', { class: 'hook-mark' }, icon('alarm-clock', 18)), h('div', {}, h('h2', {}, 'Wakes when GitHub calls'), h('small', {}, subtitle)), hookSwitch(hook.on)),
+    hook.on && hookSure === 'off' ? hookQuestion() : null,
+    hookBody(hook, `${location.origin}/hooks/github`));
 }
 
 function services(list) {
