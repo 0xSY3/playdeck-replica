@@ -13,6 +13,9 @@ import { act, apps, by, load, receiptWords, set, store } from './store.js';
 import { $, SignedOut, at, button, call, doing, grid, h, icon, lasting, logo, onSignedOut, plural, toast } from './ui.js';
 
 const REFRESH_MS = 5000;
+// How long the five-second redraw waits for a press to end. A press that never ends for this page (the button was
+// let go outside the window) must not stop it from keeping up.
+const PRESS_WAIT_MS = 1200;
 // Work that is over within this is not said at the top: a page that has its answer at once would only flash there.
 const WORK_AFTER_MS = 160;
 
@@ -87,9 +90,33 @@ async function enter() {
 onEnter(enter);
 onSignedOut(() => { showGate().catch((error) => toast(error.message, true)); });
 
+// A press that begins on a button and ends on the copy drawn in its place is no click at all: the browser sends
+// none. So the redraw that comes by itself waits while a mouse button or a finger is down.
+let isPressing = false;
+addEventListener('pointerdown', () => { isPressing = true; }, true);
+// A finger that turns its press into a scroll sends `pointercancel` and never `pointerup`.
+for (const kind of ['pointerup', 'pointercancel']) addEventListener(kind, () => { isPressing = false; }, true);
+
+function pressOver() {
+  if (!isPressing) return Promise.resolve();
+  return new Promise((done) => {
+    const end = () => {
+      clearTimeout(tooLong);
+      removeEventListener('pointerup', end, true);
+      removeEventListener('pointercancel', end, true);
+      // The click comes after the pointer lifts, and a timer's turn comes after the click.
+      setTimeout(done, 0);
+    };
+    const tooLong = setTimeout(end, PRESS_WAIT_MS);
+    addEventListener('pointerup', end, true);
+    addEventListener('pointercancel', end, true);
+  });
+}
+
 async function refresh() {
   if ($('app').hidden || document.hidden) return;
   const isNew = await load();
+  await pressOver();
   drawTop();
   drawRail();
   if (!isNew) return;
