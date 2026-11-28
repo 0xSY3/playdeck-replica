@@ -12,7 +12,7 @@
 /* Done: the light turns the green the pages use for what went well. */
 .tour-done .tour-hole:not(.tour-hole-none) { box-shadow: 0 0 0 2px var(--ok), 0 0 0 7px color-mix(in srgb, var(--ok) 22%, transparent), 0 0 0 200vmax var(--tour-dim); }
 
-.tour-card { position: fixed; top: 0; left: 0; display: grid; gap: 10px; width: 360px; padding: 16px 18px 16px; border-radius: 18px; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line-2), 0 28px 56px -24px rgb(15 23 42 / 0.5); pointer-events: auto; transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); animation: tour-in 0.3s ease-out; }
+.tour-card { position: fixed; top: 0; left: 0; display: grid; gap: 10px; width: 360px; padding: 16px 18px 16px; border-radius: 18px; background: var(--surface); color: var(--ink); box-shadow: 0 2px 6px rgb(15 23 42 / 0.08), 0 28px 56px -24px rgb(15 23 42 / 0.5); pointer-events: auto; transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1); animation: tour-in 0.3s ease-out; }
 [data-theme='dark'] .tour-card { background: var(--raised); box-shadow: 0 0 0 1px var(--line-2), 0 28px 56px -20px rgb(0 0 0 / 0.8); }
 .tour-card:focus { outline: none; }
 .tour-head { display: flex; align-items: center; gap: 9px; margin-right: -6px; }
@@ -35,8 +35,8 @@
 /* What the tour can do in the visitor's place: a question to send, or the press itself. */
 .tour-tries { display: flex; flex-wrap: wrap; gap: 6px; }
 .tour-tries:empty { display: none; }
-.tour-try { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 12px; border-radius: 10px; background: color-mix(in srgb, var(--tone) 9%, var(--surface)); color: var(--tone); font-size: 13.5px; font-weight: 500; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 24%, transparent); }
-.tour-try:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--tone); }
+.tour-try { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 12px; border-radius: 10px; background: color-mix(in srgb, var(--tone) 9%, var(--surface)); color: var(--tone); font-size: 13.5px; font-weight: 500; }
+.tour-try:hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 16%, var(--surface)); }
 .tour-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .tour-back { margin-right: auto; }
 .tour-foot .main, .tour-foot .quiet { min-width: 84px; justify-content: center; text-align: center; }
