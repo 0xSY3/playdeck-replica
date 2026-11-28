@@ -34,6 +34,7 @@ export function apps() {
   return [
     { id: 'github', name: 'GitHub', on: hasApp('github'), does: 'Drafts replies to issues in the repositories you list' },
     { id: 'gmail', name: 'Gmail', on: hasApp('composio') && Boolean(settings.mailAccount), does: 'Drafts replies to people who write to you' },
+    { id: 'calendar', name: 'Google Calendar', on: hasApp('composio') && Boolean(settings.calendarAccount), does: 'Finds times with other replicas, adds what you approve' },
     { id: 'telegram', name: 'Telegram', on: settings.telegramPaired, does: 'Asks for your yes where you are' },
     { id: 'slack', name: 'Slack', on: hasApp('slack'), does: 'Tells you in a channel when something waits' },
     { id: 'linkedin', name: 'LinkedIn', on: hasApp('apify'), does: 'Reads your own profile when you ask' },
@@ -53,10 +54,18 @@ export const person = (actor) => (actor === 'owner' ? 'You' : actor === 'visitor
 export const place = (actor) => (actor.startsWith('github:') ? 'on GitHub' : actor.startsWith('agent:') ? 'while working for you' : actor === 'mail' ? 'in your inbox' : actor === 'reminder' ? '' : 'on your public page');
 export const by = (actor) => (actor === 'owner' ? 'You, in your talk' : `${person(actor)} ${place(actor)}`.trim());
 
+// Why the gate asked, in the owner's words: "rule for meeting.set by visitor" is "of your rule for Set a meeting".
+export function whyWords(why = '') {
+  // The gate's own line for a rule: the ability's name, then perhaps who it is for.
+  const [, action, actor] = /^rule for (\S+)(?: by (.+))?$/.exec(why) ?? [];
+  return action ? `of your rule for "${actionName(action)}"${actor ? ` for ${person(actor)}` : ''}` : why;
+}
+
 export function appOf({ actor = '', action = '' } = {}) {
   if (action.startsWith('github') || actor.startsWith('github:')) return 'github';
   if (action.startsWith('mail') || actor === 'mail') return 'gmail';
   if (action.startsWith('slack')) return 'slack';
+  if (action.startsWith('meeting')) return 'calendar';
   return null;
 }
 

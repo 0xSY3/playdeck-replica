@@ -1,4 +1,5 @@
 import { act, apps, hasApp, load, set, store } from './store.js';
+import { spanOf } from './meeting.js';
 import { at, button, call, choices, doing, field, h, icon, logo, toggle } from './ui.js';
 
 let pairCode = null;
@@ -58,6 +59,39 @@ function gmail() {
     settings.watchingMail ? h('p', { class: `status ${mail.problem ? 'status-bad' : ''}` }, icon(mail.problem ? 'circle-dot' : 'eye', 14), mail.problem ? `Not now: ${mail.problem}` : `Last look ${mail.last ? at(mail.last) : 'soon'}`) : null);
 }
 
+// The half hours of a day, "00:00" to "23:30".
+const CLOCKS = Array.from({ length: 48 }, (_, half) => `${String(Math.floor(half / 2)).padStart(2, '0')}:${half % 2 ? '30' : '00'}`);
+const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [7, 'Sun']];
+// What the replica goes by until the owner says otherwise (src/meet.js).
+const USUAL_HOURS = { days: [1, 2, 3, 4, 5], from: '09:00', to: '17:00', not: [] };
+
+function calendar() {
+  const { settings, meetings = [] } = store.state;
+  const on = hasApp('composio');
+  const hours = settings.meetHours ?? USUAL_HOURS;
+  const account = h('input', { placeholder: 'ca_…', maxlength: 43, 'aria-label': 'Connected calendar account', spellcheck: 'false' });
+  account.value = settings.calendarAccount;
+  const put = (changes) => set({ meetHours: { ...hours, ...changes } });
+  const clock = (label, now, pick) => h('select', { 'aria-label': label, onchange: doing((event) => pick(event.target.value)) }, ...CLOCKS.map((time) => h('option', { value: time, selected: time === now }, time)));
+  const flip = (day) => (hours.days.includes(day) ? hours.days.filter((d) => d !== day) : [...hours.days, day]);
+  return appCard('calendar', on && Boolean(settings.calendarAccount), on ? (settings.calendarAccount ? 'Connected' : 'Choose an account') : 'Not connected',
+    on ? h('form', { class: 'row', onsubmit: doing(() => set({ calendarAccount: account.value.trim() })) }, account, button('Save account', { type: 'submit' }))
+      : line('Connect the same connector as for mail in the Sprites dashboard. Until then it goes by the hours below and by the meetings it set itself.'),
+    h('div', { class: 'hours' }, h('b', {}, 'When you take meetings'),
+      h('div', { class: 'hours-row' }, clock('From', hours.from, (from) => put({ from })), 'to', clock('To', hours.to, (to) => put({ to })), h('span', { class: 'soft' }, `${settings.timeZone.split('/').at(-1).replaceAll('_', ' ')} time`)),
+      h('div', { class: 'week-days', role: 'group', 'aria-label': 'Days you take meetings' }, ...DAYS.map(([day, label]) => h('button', { type: 'button', 'aria-pressed': String(hours.days.includes(day)), onclick: doing(() => put({ days: flip(day) })) }, label)))),
+    meetings.length ? h('ul', { class: 'ahead' }, ...meetings.slice(0, 3).map((m) => h('li', {}, h('b', {}, spanOf(m.start, m.minutes)), h('span', {}, `${m.with}, ${m.about}`)))) : null,
+    line('Another replica is told which of its times suit you, never why the others do not. A time both have waits for your yes.'));
+}
+
+// The two places it can read the owner's own profile from, when they ask on the Memory page.
+function profile(id) {
+  const on = hasApp('apify');
+  return appCard(id, on, on ? 'Connected' : 'Not connected',
+    on ? h('div', { class: 'row' }, button('Read my profile', { mark: 'scan-search', onclick: () => store.go('memory') }), line('You pick what it keeps.'))
+      : line('Connect the profile reader in the Sprites dashboard.'));
+}
+
 function setupFor(key) {
   return JSON.stringify({ mcpServers: { playdeck: { url: `${location.origin}/mcp`, headers: { Authorization: `Bearer ${key}` } } } }, null, 2);
 }
@@ -100,7 +134,7 @@ export function drawApps() {
   return h('div', { class: 'wide-column' },
     asking(),
     connectors === null ? h('p', { class: 'chip chip-red' }, 'The gateway did not answer. Trying again.') : null,
-    h('div', { class: 'app-grid' }, h('div', { class: 'stack' }, github(), agents()), h('div', { class: 'stack' }, telegram(), gmail(), slack())),
+    h('div', { class: 'app-grid' }, h('div', { class: 'stack' }, github(), calendar(), profile('linkedin')), h('div', { class: 'stack' }, gmail(), slack(), telegram(), profile('x'), agents())),
     h('section', { class: 'card parts' }, ...parts.map(([label, mark, on, text]) => h('div', {}, h('span', { class: 'app-face' }, icon(mark, 17)), h('div', {}, h('b', {}, label), h('small', {}, text)), h('span', { class: `chip ${on ? 'chip-green' : ''}` }, on ? 'Connected' : 'Not connected'))),
       h('p', { class: 'status' }, icon('key-round', 14), 'The keys to all of these stay at the gateway. This machine never holds one.')));
 }

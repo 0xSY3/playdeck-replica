@@ -1,4 +1,5 @@
-import { actionName, act, appOf, by, load, person, receiptWords, store } from './store.js';
+import { meetingCard, meetingRow } from './meeting.js';
+import { actionName, act, appOf, by, load, person, receiptWords, store, whyWords } from './store.js';
 import { at, button, call, doing, h, icon, logo, plural, toast } from './ui.js';
 
 const drafts = new Map(); // what the owner is typing over a held draft, kept across redraws
@@ -15,6 +16,7 @@ const face = (r) => {
 };
 
 export function heldCard(r) {
+  if (r.action === 'meeting.set') return meetingCard(r);
   const box = h('textarea', { rows: Math.min(14, Math.max(4, Math.ceil(r.words.length / 64))), 'aria-label': 'What will be sent' });
   box.value = drafts.get(r.id) ?? r.words;
   const isChanged = () => box.value.trim() !== r.words.trim();
@@ -42,7 +44,7 @@ export function heldCard(r) {
     r.about ? h('blockquote', {}, r.about) : null,
     h('label', { class: 'field' }, h('span', {}, 'What it will send'), box),
     h('footer', {}, yes, button('Decline', { onclick: doing(async () => { drafts.delete(r.id); await act('/owner/decline', { id: r.id }, 'Declined'); }) }), hint),
-    h('p', { class: 'held-why' }, icon('shield-check', 14), `Asked because ${r.why}`));
+    h('p', { class: 'held-why' }, icon('shield-check', 14), `Asked because ${whyWords(r.why)}`));
 }
 
 function ideaCard({ id, rule, times }) {
@@ -89,8 +91,8 @@ export function drawNeeds() {
   }
   const now = held.find((r) => r.id === chosen) ?? held[0];
   return h('div', { class: 'split' },
-    h('div', { class: 'split-list', 'data-keep': 'needs' }, h('h2', { class: 'sub' }, plural(held.length, 'draft')),
-      h('ul', { class: 'asks' }, ...held.map((r) => h('li', {}, h('button', { type: 'button', 'aria-current': r === now ? 'true' : false, onclick: () => { chosen = r.id; store.changed(); } }, face(r), h('span', {}, h('b', {}, upper(r.what)), h('small', {}, `${person(r.actor)}, ${at(r.at)}`)))))),
+    h('div', { class: 'split-list', 'data-keep': 'needs' }, h('h2', { class: 'sub' }, `${held.length} waiting`),
+      h('ul', { class: 'asks' }, ...held.map((r) => h('li', {}, h('button', { type: 'button', 'aria-current': r === now ? 'true' : false, onclick: () => { chosen = r.id; store.changed(); } }, face(r), h('span', {}, ...(r.action === 'meeting.set' ? meetingRow(r) : [h('b', {}, upper(r.what)), h('small', {}, `${person(r.actor)}, ${at(r.at)}`)])))))),
       h('section', { class: 'how-steps' }, h('h2', { class: 'sub' }, 'How a draft gets here'), h('ol', {}, ...HOW.map(([mark, head, text]) => h('li', {}, h('span', { class: 'how-mark' }, icon(mark, 17)), h('div', {}, h('b', {}, head), h('p', {}, text))))))),
     h('div', { class: 'split-main', 'data-keep': 'held' }, heldCard(now), ...list.map(ideaCard), h('div', { class: 'needs-more' }, notesBox, lately(4))));
 }

@@ -1,5 +1,5 @@
 /* GitHub wakes it: the card on the Machine page */
-.machine .hook-card { gap: 16px; background: linear-gradient(120deg, color-mix(in srgb, var(--amber) 9%, var(--surface)), var(--surface) 55%); }
+.machine .hook-card { gap: 16px; }
 .hook-card > header { display: flex; align-items: flex-start; gap: 12px; }
 .hook-card > header > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .hook-card > header small { font-size: 13px; line-height: 1.45; }

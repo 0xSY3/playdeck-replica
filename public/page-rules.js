@@ -5,16 +5,18 @@ const EFFECTS = [['allow', 'Do it'], ['ask', 'Ask me'], ['deny', 'Never']];
 const GROUPS = [
   ['GitHub', 'github', (name) => name.startsWith('github.')],
   ['Mail', 'gmail', (name) => name.startsWith('mail.')],
+  ['Calendar', 'calendar', (name) => name.startsWith('meeting.')],
   ['Slack', 'slack', (name) => name.startsWith('slack.')],
   ['People who write to you', null, (name) => name === 'answer' || name === 'note.leave'],
   ['For you', null, (name) => name === 'reminder.set'],
 ];
 const NOTES = {
   'github.comment': 'On issues and pull requests in your list', 'github.open_issue': 'In a repository on your list', 'mail.reply': 'To the sender, in the same thread', 'mail.write': 'To an address you named', 'mail.find': 'When you ask it to',
+  'meeting.plan': 'With another replica, from your free times', 'meeting.set': 'At a time both replicas agreed', 'meeting.answer': 'To a replica that asks for a time with you',
   'slack.post': 'As you, in a channel you named', answer: 'On your public page, with open facts only', 'note.leave': 'When it cannot answer', 'reminder.set': 'When you ask it to',
 };
 
-const TALLY = [['allow', 'green', 'zap', 'It does alone'], ['ask', 'amber', 'hand', 'It asks you first'], ['deny', 'red', 'x', 'It never does']];
+const TALLY = [['allow', 'It does alone'], ['ask', 'It asks you first'], ['deny', 'It never does']];
 
 const save = (rules) => act('/owner/rules', { rules }, 'Rules saved');
 // The rule for anyone that this ability falls under, as the server picks it: the longest name that fits.
@@ -23,8 +25,7 @@ const ruleFor = (name) => store.state.rules.filter((r) => !r.actor && fits(r.act
 const effectOf = ({ name, always }) => (always ? 'ask' : ruleFor(name)?.effect ?? 'ask');
 
 // How many things it may do alone, ask about, or never do, for anyone: the page in three numbers.
-const tally = (abilities) => TALLY.map(([effect, tone, mark, label]) => h('div', { class: `stat-card stat-${tone}` },
-  h('span', { class: 'stat-mark' }, icon(mark, 18)), h('small', {}, label), h('b', {}, String(abilities.filter((a) => effectOf(a) === effect).length))));
+const tally = (abilities) => TALLY.map(([effect, label]) => h('div', { class: 'rules-count' }, h('small', {}, label), h('b', {}, String(abilities.filter((a) => effectOf(a) === effect).length))));
 
 function abilityRow({ name, title, always }) {
   const rule = ruleFor(name);
@@ -34,7 +35,7 @@ function abilityRow({ name, title, always }) {
   limit.value = rule?.perDay ?? '';
   const put = (changes) => save([...store.state.rules.filter((r) => !(r.action === name && !r.actor)), { action: name, effect, ...(rule?.perDay && { perDay: rule.perDay }), ...changes }]);
   limit.addEventListener('change', doing(() => put({ perDay: Number(limit.value) || undefined })));
-  return h('li', { class: `rule-${always ? 'always' : effect}` },
+  return h('li', {},
     h('div', {}, h('b', {}, title), h('small', {}, rule && !isOwn ? `${NOTES[name] ?? ''}. Under "${actionName(rule.action)}"` : NOTES[name] ?? '')),
     always ? h('span', { class: 'chip chip-amber' }, icon('lock', 12), 'Always asks you') : effect === 'allow' ? h('label', { class: 'a-day' }, limit, 'a day') : null,
     always ? null : choices(`What it may do: ${title}`, EFFECTS, effect, (id) => put({ effect: id }), 'seg-effects'));
@@ -53,14 +54,15 @@ export function drawRules() {
     return list.length ? h('section', {}, h('h2', { class: 'sub' }, app ? logo(app, 16) : icon(label === 'For you' ? 'user' : 'users', 16), label), h('ul', { class: 'list rules' }, ...list.map(abilityRow))) : null;
   };
   return h('div', { class: 'wide-column' },
-    h('div', { class: 'rules-top' },
-      h('section', { class: 'lead' }, h('span', { class: 'lead-mark' }, icon('shield-check', 22)), h('div', {}, h('b', {}, 'The model cannot change a rule'), h('p', {}, 'Every act is checked here before it happens. A rule for a person beats a rule for anyone, and where no rule fits, it asks you.'))),
+    h('section', { class: 'rules-note' },
+      h('div', { class: 'rules-say' }, h('span', { class: 'app-face' }, icon('shield-check', 18)),
+        h('p', {}, h('b', {}, 'The model cannot change a rule.'), ' Every act is checked here before it happens. A rule for one person beats a rule for anyone, and where no rule fits, it asks you.')),
       ...tally(abilities)),
     h('div', { class: 'rules-grid' },
       h('div', { class: 'rules-col' }, ...GROUPS.filter(([, app]) => app).map(group)),
       h('div', { class: 'rules-col' }, ...GROUPS.filter(([, app]) => !app).map(group),
         h('section', {}, h('h2', { class: 'sub' }, icon('layers', 16), 'For one person, or for a whole app'),
-          special.length ? h('ul', { class: 'list rules' }, ...special.map(({ rule, index }) => h('li', { class: `rule-${rule.effect}` },
+          special.length ? h('ul', { class: 'list rules' }, ...special.map(({ rule, index }) => h('li', {},
             h('div', {}, h('b', {}, actionName(rule.action)), h('small', {}, `${rule.actor ? `when it is for ${person(rule.actor)}` : 'for anyone'}${rule.perDay ? `, up to ${rule.perDay} a day, then it asks` : ''}`)),
             choices('What it may do', EFFECTS, rule.effect, (id) => save(rules.map((r, i) => (i === index ? { ...r, effect: id } : r))), 'seg-effects'),
             h('button', { class: 'bare', type: 'button', title: 'Remove this rule', 'aria-label': 'Remove this rule', onclick: doing(() => save(rules.filter((_, i) => i !== index))) }, icon('trash', 15))))) : null,

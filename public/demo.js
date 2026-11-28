@@ -2,6 +2,7 @@
 // in this tab: what the pages change stays here. The words are the real model's, through /demo/* and the example
 // replicas' /e/<slug>/ask, from Alex's facts and what was added in this tab; when it cannot answer, the page says so.
 import { MACHINE, MADE_AT, SAVES, STATE } from './demo-state.js';
+import { spanIn } from './meeting.js';
 import { readPeople } from './page-replicas.js';
 import { button, h, thinking, toast, toastMore } from './ui.js';
 
@@ -25,7 +26,9 @@ const SLUG = /^[a-z0-9-]{1,40}$/;
 // The gate's record of a choice, "approved github.comment for": it is about no one, so the model is not sent it.
 const CHOICE = /^(approved|declined) \S+ for$/;
 // The part of a held act the owner may rewrite, as src/abilities.js names it.
-const WORDS = { 'github.comment': 'body', 'memory.keep': 'object', answer: 'reply', 'note.leave': 'note' };
+const WORDS = { 'github.comment': 'body', 'slack.post': 'message', 'mail.reply': 'body', 'memory.keep': 'object', 'meeting.plan': 'about', 'meeting.set': 'about', answer: 'reply', 'note.leave': 'note' };
+// The line a receipt keeps where the page shows the owner more (src/abilities.js: `what` beside `shown`).
+const RECEIPT_LINE = { 'memory.keep': 'keep a fact an agent learned about you', 'meeting.set': 'set a meeting' };
 
 // Alex's day ended three minutes ago, whenever the page is opened. src/demo-talk.js moves its times the same way.
 const moved = Date.now() - new Date(MADE_AT).getTime() - 3 * 60_000;
@@ -97,8 +100,9 @@ function decide({ action, actor }) {
   return { effect: rule.effect, why: `rule for ${rule.action}${rule.actor ? ` by ${rule.actor}` : ''}` };
 }
 
-// gate.js's request: refused, held for the owner, or done, each with its receipt.
-async function request({ actor, action, params, what, about }) {
+// gate.js's request: refused, held for the owner, or done, each with its receipt. `shown` is what the owner reads where
+// the receipt's line says less.
+async function request({ actor, action, params, what, about, shown = what }) {
   const detail = { actor, action, what, words: await hex(JSON.stringify(params)) };
   const { effect, why } = decide({ action, actor });
   if (effect === 'deny') {
@@ -106,7 +110,7 @@ async function request({ actor, action, params, what, about }) {
     return { state: 'refused', what, why };
   }
   if (effect === 'ask') {
-    const held = { id: crypto.randomUUID(), actor, action, params, why, ...(about && { about }), state: 'waiting', at: now(), what, words: params[WORDS[action]] ?? '' };
+    const held = { id: crypto.randomUUID(), actor, action, params, why, ...(about && { about }), state: 'waiting', at: now(), what: shown, words: params[WORDS[action]] ?? '' };
     state.held = [...state.held, held];
     await receipt('held', { id: held.id, ...detail, why });
     return { id: held.id, state: 'held', what, why };
@@ -249,6 +253,29 @@ function retarget(root) {
   for (let node = walk.nextNode(); node; node = walk.nextNode()) if (node.data.includes(location.host)) node.data = node.data.replaceAll(location.host, ALEX_HOST);
 }
 
+// What a draft from the demo's model asks the gate for, named as src/abilities.js names it.
+function asked(draft) {
+  if (draft.channel) return { action: 'slack.post', params: { channel: draft.channel, message: draft.words }, what: `post to ${draft.channel} on Slack` };
+  return { action: 'github.comment', params: { repo: draft.repo, issue: draft.issue, body: draft.words }, what: `reply on ${draft.repo}#${draft.issue}` };
+}
+
+// meetings.js's plan. The search runs under the rule for "meeting.plan"; the two made-up weeks are compared on the
+// server by the code a real replica runs, and the time both have asks under the rule for "meeting.set".
+async function planMeeting({ with: to, name, about, minutes }) {
+  const planned = await request({ actor: 'owner', action: 'meeting.plan', params: { with: to, about, minutes }, what: `find a time with ${name}` });
+  if (planned.state !== 'done') return [planned];
+  const found = await ask('/demo/meet', { with: to, about, minutes, set: state.meetings.map((m) => ({ start: m.start, minutes: m.minutes })) });
+  if (!found.start) return [planned, { state: 'refused', what: 'set a meeting', why: found.isClosed ? `${name}'s replica did not say which times suit` : 'no time in the week ahead suits both' }];
+  const params = { with: to, name, about, start: found.start, minutes, offered: found.offered, yes: found.yes };
+  const set = await request({ actor: 'owner', action: 'meeting.set', params, what: 'set a meeting', shown: `Meeting with ${name}, ${spanIn(found.start, minutes, state.settings.timeZone)}`, about: `${name}'s replica said yes to this time` });
+  if (set.state === 'done') keepMeeting(params);
+  return [planned, set];
+}
+
+function keepMeeting({ name, about, start, minutes }) {
+  state.meetings = [...state.meetings, { start, minutes, with: name, about, at: now() }].sort((a, b) => a.start.localeCompare(b.start));
+}
+
 /* ---------- the routes the pages call ---------- */
 
 const upNow = () => Math.round((Date.now() - new Date(machine.sleep.awakeSince).getTime()) / 1000);
@@ -267,7 +294,8 @@ const HANDLERS = {
     said('them', text);
     said('replica', answer.reply);
     const { draft } = answer;
-    const did = draft ? [await request({ actor: 'owner', action: 'github.comment', params: { repo: draft.repo, issue: draft.issue, body: draft.words }, what: `reply on ${draft.repo}#${draft.issue}` })] : [];
+    const did = draft ? [await request({ actor: 'owner', ...asked(draft) })] : [];
+    if (answer.meet) did.push(...await planMeeting(answer.meet));
     const learned = state.memory.unlocked ? (answer.remember ?? []).map((fact) => learn({ ...fact, source: 'owner' })) : [];
     return { reply: answer.reply, did, learned };
   },
@@ -276,7 +304,7 @@ const HANDLERS = {
     return { selves: selves.map((self) => ({ ...self, at: points.find((p) => p.id === self.id)?.at ?? self.at })) };
   },
   '/owner/ask-replica': async ({ to, question }) => {
-    if (!SLUG.test(String(to))) throw new NotHere('In this demo only the four examples answer');
+    if (!SLUG.test(String(to))) throw new NotHere('In this demo only the examples answer');
     const what = `ask the example replica ${to}`;
     const detail = { actor: 'owner', action: 'replica.ask', what, words: await hex(JSON.stringify({ to, question })) };
     const { effect, why } = decide({ action: 'replica.ask', actor: 'owner' });
@@ -295,13 +323,14 @@ const HANDLERS = {
     const held = state.held.find((r) => r.id === id);
     if (!held) throw new NotHere('no such request');
     if (held.action === 'memory.keep' && !state.memory.unlocked) throw new NotHere('open your memory first: the fact is kept there');
-    const what = held.action === 'memory.keep' ? 'keep a fact an agent learned about you' : held.what;
+    const what = RECEIPT_LINE[held.action] ?? held.what;
     const point = await saveBefore(what);
     take(id);
     const isChanged = words !== null && words.trim() !== held.words.trim();
     const params = isChanged ? { ...held.params, [WORDS[held.action]]: words } : held.params;
     await choose('approved', held);
     if (held.action === 'memory.keep') learn({ ...params, source: 'approval', from: held.actor });
+    if (held.action === 'meeting.set') keepMeeting(params);
     if (held.params.thread === 'preview') visit.thread.push({ from: 'replica', text: params.reply });
     await receipt('done', { id, actor: held.actor, action: held.action, what, words: await hex(JSON.stringify(params)), why: isChanged ? 'changed and approved by the owner' : 'approved by the owner' });
     sayLater(`Its computer was saved first, as ${point.id}.`);
@@ -345,7 +374,9 @@ const HANDLERS = {
     state.people = state.people.filter((p) => p.name !== name);
     await receipt('uninvited', { name });
   },
-  '/owner/settings': (changes) => {
+  // Alex lives in Lisbon whoever is looking: the made-up weeks two replicas compare are counted there on the server,
+  // so the page must say its times on the same clock.
+  '/owner/settings': ({ timeZone, ...changes }) => {
     Object.assign(state.settings, changes);
     if ('awake' in changes) state.awake.held = changes.awake;
   },

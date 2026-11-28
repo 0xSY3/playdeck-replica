@@ -105,7 +105,7 @@ const STEPS = [
   },
   {
     page: 'replicas', title: 'Ask someone else’s replica',
-    text: 'These four people are examples, each with a replica on a computer of its own. Pick one and ask.',
+    text: 'These people are examples, each with a replica on a computer of its own. Pick one and ask.',
     tries: ['How would you build the first version?', 'What do you work on?'],
     box: () => one('.ask-box input[type="text"]'),
     at: () => one('.ask-box'),
