@@ -243,7 +243,9 @@ code { font: 12.5px var(--mono); color: var(--ink-3); }
 .working { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; }
 
 /* The shell */
-.app { display: grid; grid-template-columns: 232px minmax(0, 1fr) 300px; height: 100vh; height: 100dvh; overflow: hidden; }
+/* `position`: the side cards, when they come over a page, are placed in the shell and not in the window, so they
+   start under its top bar also where a note sits above the shell (the demo). */
+.app { position: relative; display: grid; grid-template-columns: 232px minmax(0, 1fr) 300px; height: 100vh; height: 100dvh; overflow: hidden; }
 .demo { display: flex; flex-direction: column; overflow: hidden; }
 .demo .app { flex: 1; height: auto; min-height: 0; }
 .demo-note { flex: none; margin: 0; padding: 7px 16px; background: #d9f99d; color: #1a2e05; font-size: 13px; text-align: center; }
@@ -251,7 +253,7 @@ code { font: 12.5px var(--mono); color: var(--ink-3); }
 .app.no-rail { grid-template-columns: 232px minmax(0, 1fr); }
 .app.no-rail .rail { display: none; }
 .app.rail-open .rail { display: flex; }
-.app.no-rail.rail-open .rail { position: fixed; top: 62px; right: 0; bottom: 0; width: 300px; box-shadow: var(--lift); z-index: 5; }
+.app.no-rail.rail-open .rail { position: absolute; top: 62px; right: 0; bottom: 0; width: 300px; box-shadow: var(--lift); z-index: 5; }
 .nav-short, .only-small { display: none !important; }
 .side { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 18px 12px 12px; border-right: 1px solid var(--line); background: var(--paper); }
 .side .brand { padding: 0 8px 4px; }
@@ -783,7 +785,7 @@ button.stat-card:hover { box-shadow: inset 0 0 0 1px var(--mark); }
   .count { position: absolute; top: 2px; right: 10px; min-width: 18px; line-height: 18px; }
   .body { flex: 1; }
   .rail { display: none; }
-  .app.rail-open .rail, .app.no-rail.rail-open .rail { position: fixed; top: 56px; right: 0; bottom: 61px; width: min(340px, 100%); box-shadow: var(--lift); z-index: 5; }
+  .app.rail-open .rail, .app.no-rail.rail-open .rail { position: absolute; top: 56px; right: 0; bottom: 61px; width: min(340px, 100%); box-shadow: var(--lift); z-index: 5; }
   .nav-label { display: none; }
   .nav-short { display: inline !important; }
   .only-small { display: inline-flex !important; }
