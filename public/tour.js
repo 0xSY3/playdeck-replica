@@ -119,7 +119,7 @@ const STEPS = [
     phase: () => (isPanelOpen() ? 'cards' : 'top'),
     text: () => (isPanelOpen()
       ? `Now press “${restCard()?.querySelector('button')?.textContent ?? 'Let it rest'}”.`
-      : `Its computer is a Fly.io Sprite of its own. Press “${one('.top .pulse')?.textContent ?? 'Awake day and night'}” at the top.`),
+      : `Its computer is a Fly.io Sprite of its own. Press “${one('.top .pulse')?.dataset.rest ?? 'Awake day and night'}” at the top.`),
     act: () => (isPanelOpen() ? restCard()?.querySelector('button') : one('.top .pulse'))?.click(),
     at: ({ isDone }) => {
       if (isDone) return one('.machine-hero');

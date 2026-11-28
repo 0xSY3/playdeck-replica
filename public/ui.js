@@ -80,13 +80,74 @@ export async function call(path, body) {
   return answer;
 }
 
+const TOAST_MS = 5000;
+// The ones that waited behind were said a while ago, so each gets a shorter turn in front.
+const NEXT_TOAST_MS = 2600;
+// More than this at once is a flood, and only the newest are worth the wait.
+const TOASTS_KEPT = 4;
+// In front this long, a toast has been read. A newer one then takes its place, and it does not come back later on
+// another page as old news; only one covered sooner than this waits behind for a turn.
+const TOAST_READ_MS = 2000;
+// "It did not work: the machine was not reached" and "Done. Learned: ..." have a head and a rest. The pattern takes
+// the shortest head up to the first ". " or ": ", and all that follows it, line breaks included, as the rest.
+const HEAD_AND_REST = /^(.+?)(?:\. |: )(.+)$/s;
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// The newest toast is the last one here and the one in front; the others wait behind it for their turn. `since` is
+// when a toast came to the front.
+const toasts = [];
 let toastTimer = null;
-export function toast(text, isBad = false) {
+
+function drawToast() {
+  const front = toasts.at(-1);
+  $('toast').hidden = !front;
+  if (!front) return $('toast').replaceChildren();
+  const [, head = front.text, rest = ''] = HEAD_AND_REST.exec(front.text) ?? [];
+  const behind = toasts.length - 1;
+  $('toast').className = ['toast', front.isBad ? 'toast-bad' : '', behind > 1 ? 'toast-many' : behind ? 'toast-two' : ''].filter(Boolean).join(' ');
+  return $('toast').replaceChildren(h('span', { class: 'toast-card' },
+    h('span', { class: 'toast-tile' }, icon(front.isBad ? 'x' : 'check', 14)),
+    h('span', { class: 'toast-words' }, h('b', {}, capital(head)), rest ? h('small', {}, rest) : null),
+    behind ? h('span', { class: 'toast-more' }, `${behind} more`) : null,
+    h('button', { type: 'button', class: 'toast-close', 'aria-label': 'Close', onclick: nextToast }, icon('x', 14))));
+}
+
+// The one in front goes, by its time or by its close button, and the one behind it comes forward.
+function nextToast() {
   clearTimeout(toastTimer);
-  $('toast').replaceChildren(icon(isBad ? 'circle-dot' : 'circle-check'), text);
-  $('toast').className = `toast ${isBad ? 'toast-bad' : ''}`;
-  $('toast').hidden = false;
-  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 5000);
+  toasts.pop();
+  const front = toasts.at(-1);
+  if (front) {
+    front.since = Date.now();
+    toastTimer = setTimeout(nextToast, NEXT_TOAST_MS);
+  }
+  drawToast();
+}
+
+// More to say about what the toast in front said. It goes into that toast and takes no turn of its own.
+export function toastMore(text) {
+  const front = toasts.at(-1);
+  if (!front) return;
+  // The toast may end without a stop ("Declined"); one goes after it so the two read as sentences.
+  front.text = `${front.text}${/[.!?]$/.test(front.text) ? '' : '.'} ${text}`;
+  drawToast();
+}
+
+export function toast(text, isBad = false) {
+  const said = String(text ?? '').trim();
+  if (!said) return;
+  const front = toasts.at(-1);
+  // The same words twice in a row are one toast: a second "Copied" only gives it its time again.
+  if (front?.text === said && front.isBad === isBad) {
+    front.since = Date.now();
+  } else {
+    if (front && Date.now() - front.since >= TOAST_READ_MS) toasts.pop();
+    toasts.push({ text: said, isBad, since: Date.now() });
+  }
+  toasts.splice(0, Math.max(0, toasts.length - TOASTS_KEPT));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(nextToast, TOAST_MS);
+  drawToast();
 }
 
 let whenSignedOut = () => {};
@@ -149,6 +210,13 @@ export const field = (label, ...control) => h('label', { class: 'field' }, h('sp
 export function toggle(label, on, change, note) {
   return h('label', { class: 'toggle' }, h('span', {}, h('b', {}, label), note ? h('span', { class: 'soft' }, note) : null),
     h('input', { type: 'checkbox', role: 'switch', checked: on, onchange: doing((event) => change(event.target.checked)) }));
+}
+
+// How far a job has come, with one tick for each thing in it, lit from the left for as many as are done.
+export function tally(done, all, label) {
+  const lit = Math.max(0, Math.min(done, all));
+  return h('div', { class: 'tally', role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': all, 'aria-valuenow': lit },
+    ...Array.from({ length: all }, (_, index) => h('i', { class: index < lit ? 'tally-done' : false })));
 }
 
 // Choices side by side, one of them on.

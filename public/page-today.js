@@ -1,7 +1,7 @@
 import { heldCard } from './page-needs.js';
 import { drawGraph } from './graph.js';
 import { apps, choiceOf, hasApp, load, receiptWords, sentence, set, store } from './store.js';
-import { SignedOut, button, call, doing, h, icon, lasting, logo, plural, thinking as waitingFor } from './ui.js';
+import { SignedOut, button, call, doing, h, icon, lasting, logo, plural, tally, thinking as waitingFor } from './ui.js';
 
 const DAY_MS = 86_400_000;
 const chat = [];
@@ -73,9 +73,7 @@ function steps() {
   ];
   const done = list.filter(([isDone]) => isDone).length;
   if (done === list.length) return null;
-  const bar = h('progress', { max: list.length, 'aria-label': 'Steps done' });
-  bar.value = done;
-  return h('section', { class: 'card steps' }, h('header', {}, h('b', {}, 'From here to working while you sleep'), h('small', {}, `${done} of ${list.length}`)), bar,
+  return h('section', { class: 'card steps' }, h('header', {}, h('b', {}, 'From here to working while you sleep'), h('small', {}, `${done} of ${list.length}`)), tally(done, list.length, 'Steps done'),
     h('ul', {}, ...list.map(([isDone, label, note, go, verb]) => h('li', { class: isDone ? 'step-done' : '' }, h('span', { class: 'step-mark' }, isDone ? icon('check', 13) : null), h('div', {}, h('b', {}, label), h('small', {}, note)), !isDone && go ? button(verb, { onclick: go }) : null))));
 }
 

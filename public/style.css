@@ -11,6 +11,7 @@
   --stop: #b91c1c; --stop-soft: #fde8e8;
   --main: #0f172a; --main-ink: #fff; --main-over: #1e293b;
   --go: #2563eb; --go-over: #1d4fd8;
+  --press: #2563eb; --press-lit: #2f6df2; --press-deep: #1d4ed8; --press-deeper: #1a45c2;
   --amber: #c26a05; --amber-soft: #fef6e0;
   --blue: #2563eb; --blue-soft: #e8effe;
   --green: #15803d; --green-soft: #e3f6ea;
@@ -75,8 +76,10 @@ img { display: block; }
 .stack > .main:not(.wide), .stack > .quiet:not(.wide) { justify-self: start; }
 
 .main, .quiet { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 7px 14px; border-radius: 10px; font-size: 13.5px; font-weight: 500; white-space: nowrap; }
-.main { background: var(--main); color: var(--main-ink); }
-.main:hover:not(:disabled) { background: var(--main-over); }
+/* The main button: colour with small sunken dots and a light from above. Its blue is the same in both themes and deep
+   enough for white words, 4.5 to 1 at its lightest; the dark theme's accent is too pale to carry them. */
+.main { --top: var(--press-lit); --low: var(--press-deep); background: radial-gradient(rgb(0 0 0 / 0.2) 1px, transparent 1.5px) 0 0 / 6px 6px, linear-gradient(var(--top), var(--low)); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.32), 0 8px 16px -10px var(--press-deep); text-shadow: 0 1px 1px rgb(0 0 0 / 0.25); }
+.main:hover:not(:disabled) { --top: var(--press); --low: var(--press-deeper); }
 .quiet { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-2); }
 .quiet:hover:not(:disabled) { background: var(--raised); }
 .plain, .linky { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 8px; color: var(--ink-2); font-size: 13px; font-weight: 500; }
@@ -97,10 +100,15 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 0; 
 .toggle { display: flex; justify-content: space-between; gap: 20px; align-items: center; cursor: pointer; }
 .toggle > span { display: grid; gap: 2px; }
 .toggle b { font-weight: 500; }
-.toggle input { appearance: none; flex: none; position: relative; width: 40px; height: 24px; margin: 0; border-radius: 99px; background: var(--over); box-shadow: inset 0 0 0 1px var(--line-2); transition: background 0.15s; cursor: pointer; }
+/* The switch says On or Off in its track, so its state does not rest on colour alone. On, it is the main button's
+   blue, which carries the white word in both themes. */
+.toggle input { appearance: none; flex: none; position: relative; width: 58px; height: 24px; margin: 0; border-radius: 99px; background: var(--over); box-shadow: inset 0 0 0 1px var(--line-2); transition: background 0.15s; cursor: pointer; }
 .toggle input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(15 23 42 / 0.3); transition: transform 0.15s; }
-.toggle input:checked { background: #22a55a; }
-.toggle input:checked::after { transform: translateX(16px); }
+/* The second content, where it is understood, keeps the word from being read out: the switch already says its state. */
+.toggle input::before { content: 'Off'; content: 'Off' / ''; position: absolute; top: 0; right: 9px; color: var(--ink-2); font-size: 11px; font-weight: 600; line-height: 24px; }
+.toggle input:checked { background: var(--press); box-shadow: none; }
+.toggle input:checked::before { content: 'On'; content: 'On' / ''; right: auto; left: 10px; color: #fff; }
+.toggle input:checked::after { transform: translateX(34px); }
 
 .chip { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 2px 9px; border-radius: 8px; background: var(--raised); font-size: 12.5px; font-weight: 500; line-height: 1.6; color: var(--ink-2); white-space: nowrap; }
 .chip-green { background: var(--ok-soft); color: var(--ok); }
@@ -133,8 +141,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 0; 
 .app-face, .tile { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow); color: var(--ink-2); }
 .face { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(150deg, #cdf08f, #8ec5ff); color: #0f172a; font-weight: 600; }
 .face-small { width: 30px; height: 30px; font-size: 13px; }
-.main.go { background: var(--go); color: #fff; }
-.main.go:hover:not(:disabled) { background: var(--go-over); }
 .recovery { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .recovery li { padding: 8px 0; border-radius: 9px; background: var(--raised); color: var(--ink); font: 600 14.5px/1.5 var(--mono); letter-spacing: 0.08em; text-align: center; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -149,8 +155,30 @@ code { font: 12.5px var(--mono); color: var(--ink-3); }
 .blank b { color: var(--ink); }
 .blank .row { margin-top: 10px; }
 .blank-mark { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 6px; border-radius: 14px; background: var(--raised); color: var(--ink-2); }
-.toast { position: fixed; left: 50%; bottom: 26px; translate: -50% 0; display: flex; align-items: center; gap: 9px; max-width: min(560px, calc(100vw - 32px)); padding: 11px 17px; border-radius: 12px; background: var(--main); color: var(--main-ink); font-size: 14px; box-shadow: 0 20px 40px -20px rgb(15 23 42 / 0.6); z-index: 9; }
-.toast-bad { background: #b91c1c; color: #fff; }
+/* What was just done (ui.js toast). The newest is the card in front; the ones still to come show as edges tucked
+   behind it, one edge for one more and two for any more than that.
+   max-content: a box set at the middle of the window would otherwise be held to half the window's width. */
+.toast { position: fixed; left: 50%; bottom: 26px; translate: -50% 0; display: grid; width: max-content; max-width: min(460px, calc(100vw - 32px)); z-index: 9; }
+.toast-two { padding-top: 6px; }
+.toast-many { padding-top: 12px; }
+.toast-two::after, .toast-many::before, .toast-many::after { content: ''; position: absolute; top: 0; left: 50%; height: 30px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); translate: -50% 0; }
+.toast-two::after { width: 92%; opacity: 0.8; }
+.toast-many::before { width: 84%; opacity: 0.55; }
+.toast-many::after { top: 6px; width: 92%; opacity: 0.8; }
+.toast-card { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 10px 10px 12px; border-radius: 14px; background: var(--surface); color: var(--ink); font-size: 13.5px; line-height: 1.35; box-shadow: 0 0 0 1px var(--line), 0 14px 30px -14px rgb(15 23 42 / 0.45); animation: toast-in 0.22s ease-out; }
+.toast-tile { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 8px; background: color-mix(in srgb, var(--ok) 16%, var(--surface)); color: var(--ok); }
+.toast-tile .icon { stroke-width: 2.4; }
+.toast-bad .toast-tile { background: color-mix(in srgb, var(--stop) 14%, var(--surface)); color: var(--stop); }
+.toast-words { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast-words b { font-weight: 600; }
+.toast-words small { color: var(--ink-3); font-size: 12.5px; }
+.toast-more { flex: none; padding: 2px 8px; border-radius: 99px; background: var(--raised); color: var(--ink-2); font: 500 12px var(--mono); white-space: nowrap; }
+.toast-close { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 8px; color: var(--ink-3); }
+.toast-close:hover { background: var(--raised); color: var(--ink); }
+[data-theme='dark'] .toast-card, [data-theme='dark'] .toast-two::after, [data-theme='dark'] .toast-many::before, [data-theme='dark'] .toast-many::after { background: var(--raised); box-shadow: 0 0 0 1px var(--line-2); }
+[data-theme='dark'] .toast-card { box-shadow: 0 0 0 1px var(--line-2), 0 14px 30px -12px rgb(0 0 0 / 0.8); }
+[data-theme='dark'] :is(.toast-more, .toast-close:hover) { background: var(--over); }
+@keyframes toast-in { from { opacity: 0; translate: 0 8px; } }
 
 /* Brand */
 .brand { display: flex; align-items: center; gap: 9px; }
@@ -199,9 +227,9 @@ code { font: 12.5px var(--mono); color: var(--ink-3); }
 .read-row { display: grid; gap: 10px; }
 .gate .read-row { padding: 12px 14px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); }
 .gate .read-row .found { padding: 2px 0 0; background: none; box-shadow: none; }
-.gate form .main:not(.go) { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+.gate form .main:not(.go) { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); text-shadow: none; }
 .gate form .main:not(.go):hover:not(:disabled) { background: var(--raised); }
-.gate .found .main:not(.go) { min-height: 36px; background: var(--blue-soft); color: var(--go); box-shadow: none; }
+.gate .found .main:not(.go) { min-height: 36px; background: var(--blue-soft); color: var(--go); box-shadow: none; text-shadow: none; }
 
 .field-row { display: grid; grid-template-columns: 168px 1fr; align-items: center; gap: 12px; }
 .field-row > span { display: flex; align-items: center; gap: 10px; font-weight: 500; }
@@ -247,8 +275,12 @@ code { font: 12.5px var(--mono); color: var(--ink-3); }
 .top p { flex: 1; min-width: 0; overflow: hidden; color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
 .pulse { display: inline-flex; align-items: center; gap: 8px; flex: none; height: 36px; padding: 0 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); font-size: 13px; font-weight: 500; }
 .pulse:hover { background: var(--raised); }
-.pulse i { width: 8px; height: 8px; border-radius: 50%; background: #d19a2a; }
-.pulse-on i { background: #22a55a; animation: pulse 2.4s ease-out infinite; }
+/* > i: the dot grid it shows at work is made of i as well, and those are not this dot. */
+.pulse > i { width: 8px; height: 8px; border-radius: 50%; background: #d19a2a; }
+.pulse-on > i { background: #22a55a; animation: pulse 2.4s ease-out infinite; }
+/* While something is under way the pill says that step, with the grid in place of its dot (owner.js watchWork). */
+.pulse-work { color: var(--ink); }
+.pulse-work > span { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgb(34 165 90 / 0.45); } 70%, 100% { box-shadow: 0 0 0 7px rgb(34 165 90 / 0); } }
 .page { flex: 1; min-height: 0; overflow-y: auto; padding: 24px; background: var(--surface); }
 .column { display: grid; gap: 24px; width: 100%; max-width: 860px; margin: 0 auto; }
@@ -341,10 +373,11 @@ button.busy:disabled { opacity: 1; cursor: progress; }
 .steps, .known { padding: 0; overflow: hidden; }
 .steps header, .known header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px 12px; }
 .steps header small { flex: none; }
-.steps progress { appearance: none; display: block; width: calc(100% - 32px); height: 6px; margin: 0 16px 6px; border: 0; border-radius: 99px; overflow: hidden; background: var(--raised); }
-.steps progress::-webkit-progress-bar { background: var(--raised); }
-.steps progress::-webkit-progress-value { border-radius: 99px; background: #22a55a; }
-.steps progress::-moz-progress-bar { border-radius: 99px; background: #22a55a; }
+/* How far a job has come: a tick for each thing in it (ui.js tally). The green is the one of the marks below it. */
+.tally { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; height: 14px; }
+.tally i { border-radius: 2px; background: var(--line-2); }
+.tally .tally-done { background: #22a55a; }
+.steps .tally { margin: 0 16px 8px; }
 .steps li { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 8px 16px; }
 .steps li + li { border-top: 1px solid var(--line); }
 .steps li > div { flex: 1; min-width: 0; display: grid; line-height: 1.4; }
@@ -782,6 +815,8 @@ button.stat-card:hover { box-shadow: inset 0 0 0 1px var(--mark); }
   .toast { bottom: 78px; }
 }
 @media (max-width: 620px) {
+  /* No wider than the words it shows at rest, so the page's name keeps its room. */
+  .pulse-work > span { max-width: 14ch; }
   .top p, .composer-note { display: none; }
   .top h1 { flex: 1; }
   .composer-foot { justify-content: space-between; }

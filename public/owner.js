@@ -10,9 +10,11 @@ import { drawRules } from './page-rules.js';
 import { drawSaves } from './page-saves.js';
 import { drawToday, isTalking } from './page-today.js';
 import { act, apps, by, load, receiptWords, set, store } from './store.js';
-import { $, SignedOut, at, button, call, doing, h, icon, lasting, logo, onSignedOut, plural, toast } from './ui.js';
+import { $, SignedOut, at, button, call, doing, grid, h, icon, lasting, logo, onSignedOut, plural, toast } from './ui.js';
 
 const REFRESH_MS = 5000;
+// Work that is over within this is not said at the top: a page that has its answer at once would only flash there.
+const WORK_AFTER_MS = 160;
 
 const today = () => new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
 const PAGES = [
@@ -117,12 +119,63 @@ function drawNav() {
   );
 }
 
-function drawTop() {
+// What the pages show as under way right now, in their own words: an answer awaited, a page asking its machine, a
+// button whose work runs. Each of those carries the dot grid, which is how it is found. Null when nothing is.
+function workNow() {
+  const mark = $('page').querySelector('.grid') ?? $('rail').querySelector('.grid');
+  if (!mark) return null;
+  const words = mark.closest('.dots')?.getAttribute('aria-label') ?? mark.closest('.blank-wait')?.querySelector('b')?.textContent ?? mark.parentElement.textContent;
+  return words?.trim() || 'Working';
+}
+
+// The words the pill at the top shows for work under way, or null while it shows how the machine is kept.
+let shownWork = null;
+let workTimer = 0;
+
+function pulse() {
   const { awake } = store.state;
+  const rest = awake.held ? 'Awake day and night' : 'Sleeps when idle';
+  // data-rest: the tour names this button by its words at rest, also while it says what is under way.
+  return h('button', { type: 'button', class: ['pulse', awake.held ? 'pulse-on' : '', shownWork ? 'pulse-work' : ''].filter(Boolean).join(' '), title: `No restart for ${lasting(Math.floor(awake.up / 60))}`, 'data-rest': rest, 'aria-label': shownWork ? `${rest}. Now: ${shownWork}` : false, onclick: store.panel },
+    shownWork ? grid() : h('i', {}), h('span', {}, shownWork ?? rest));
+}
+
+function drawPulse() {
+  const old = $('top').querySelector('.pulse');
+  if (!old) return;
+  const hadFocus = old === document.activeElement;
+  const now = pulse();
+  old.replaceWith(now);
+  if (hadFocus) now.focus();
+}
+
+function showWork(words) {
+  if (words === shownWork) return;
+  shownWork = words;
+  drawPulse();
+}
+
+// Called on every change to the pages. Work that has ended leaves the pill at once; work that begins has to last a
+// moment before it is said there.
+function watchWork() {
+  const now = workNow();
+  if (now === null || shownWork !== null) {
+    clearTimeout(workTimer);
+    workTimer = 0;
+    return showWork(now);
+  }
+  workTimer ||= setTimeout(() => {
+    workTimer = 0;
+    showWork(workNow());
+  }, WORK_AFTER_MS);
+  return null;
+}
+
+function drawTop() {
   $('top').replaceChildren(
     h('span', { class: 'top-mark' }, icon(current.mark, 20)),
     h('div', { class: 'top-words' }, h('h1', {}, current.label), h('p', {}, current.about())),
-    h('button', { type: 'button', class: `pulse ${awake.held ? 'pulse-on' : ''}`, title: `No restart for ${lasting(Math.floor(awake.up / 60))}`, onclick: store.panel }, h('i', {}), awake.held ? 'Awake day and night' : 'Sleeps when idle'),
+    pulse(),
     h('button', { class: 'square', type: 'button', title: 'Light or dark', 'aria-label': 'Light or dark', onclick: turnTheme }, icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 16)),
   );
 }
@@ -181,6 +234,9 @@ function awakeCard() {
 }
 
 $('brand').append(...brand(26));
+// aria-label: the words of an awaited answer are kept there, and a page may change them while it waits.
+const work = new MutationObserver(watchWork);
+[$('page'), $('rail')].forEach((part) => work.observe(part, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-label'] }));
 setInterval(() => refresh().catch((error) => (error instanceof SignedOut ? showGate() : console.warn(error.message))), REFRESH_MS);
 
 enter().catch((error) => (error instanceof SignedOut ? showGate() : toast(error.message, true)));

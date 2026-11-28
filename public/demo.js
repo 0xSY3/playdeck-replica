@@ -3,7 +3,7 @@
 // replicas' /e/<slug>/ask, from Alex's facts and what was added in this tab; when it cannot answer, the page says so.
 import { MACHINE, MADE_AT, SAVES, STATE } from './demo-state.js';
 import { readPeople } from './page-replicas.js';
-import { button, h, thinking, toast } from './ui.js';
+import { button, h, thinking, toast, toastMore } from './ui.js';
 
 const FIRST = '0'.repeat(64);
 // What the demo's model takes with each message (src/demo-talk.js): Alex's facts and twelve more, and the last eight
@@ -393,8 +393,7 @@ new MutationObserver(() => {
   if (!later.lines.length || shown.hidden || shown.classList.contains('toast-bad')) return;
   const { lines, until } = later;
   later = { lines: [], until: 0 };
-  // The page's line may end without a stop ("Declined"); one goes after it so the two read as sentences.
-  if (Date.now() < until) shown.append(`${/[.!?]$/.test(shown.textContent.trim()) ? '' : '.'} ${lines.join(' ')}`);
+  if (Date.now() < until) toastMore(lines.join(' '));
 }).observe(document.getElementById('toast'), { childList: true });
 new MutationObserver(() => {
   drawVisit();
