@@ -10,6 +10,7 @@ import { GatewayError } from './gateway.js';
 import { Jobs } from './jobs.js';
 import { Machine, MachineError } from './machine.js';
 import { handleMcp } from './mcp.js';
+import { checkHours } from './meet.js';
 import { ModelError } from './model.js';
 import { SignInError } from './owner.js';
 import { PasskeyError } from './passkey.js';
@@ -42,6 +43,8 @@ const FILES = Object.fromEntries([
 const KEEP_ALIVE_MS = 75_000;
 // Receipts a page gets at once.
 const LAST_RECEIPTS = 200;
+// Meetings ahead a page gets at once.
+const MEETINGS_SHOWN = 20;
 
 const HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -145,6 +148,7 @@ function ownerState(agent) {
     abilities: Object.entries(agent.abilities).map(([name, { title, neverAlone }]) => ({ name, title, always: neverAlone ?? null })),
     notes: agent.notes.records.slice(-40).reverse(),
     reminders: agent.reminders.records,
+    meetings: agent.meetings.ahead().slice(0, MEETINGS_SHOWN),
     people: agent.people.records.map(({ name, at }) => ({ name, at })),
     helpers: agent.helpers.records.map(({ id, name, at }) => ({ id, name, at })),
     week: { answered: agent.receipts.log.records.filter((r) => r.kind === 'done' && r.detail.action === 'answer' && Date.parse(r.at) > agent.now().getTime() - WEEK).length },
@@ -179,6 +183,15 @@ const SETTINGS = {
   },
   // Composio's id of a connected account
   mailAccount: (v) => { if (v !== '' && !/^ca_[A-Za-z0-9_-]{6,40}$/.test(v)) throw new Refused(400, 'an account id starts with ca_'); return v; },
+  calendarAccount: (v) => { if (v !== '' && !/^ca_[A-Za-z0-9_-]{6,40}$/.test(v)) throw new Refused(400, 'an account id starts with ca_'); return v; },
+  // When the owner takes meetings: the days and two times on their own clock.
+  meetHours: (v) => {
+    try {
+      return checkHours(v);
+    } catch (error) {
+      throw new Refused(400, error.message);
+    }
+  },
   // Other replicas the owner may ask, each kept as its https origin.
   peers: (v) => {
     const origins = Array.isArray(v) && v.length <= 20 ? v.map(httpsOrigin) : [null];
@@ -270,6 +283,13 @@ const OPEN_ROUTES = {
     limits.check(request.headers['fly-client-ip'] ?? request.headers['x-forwarded-for']?.split(',')[0] ?? request.socket.remoteAddress, agent.now().getTime());
     return agent.ask({ text: said(body.text), thread: body.thread, key: typeof body.key === 'string' ? body.key : null });
   },
+  // Another replica asks which of its times suit, or names the one its owner took. Counted like a stranger's question,
+  // and behind the same door.
+  'POST /meet': ({ agent, body, request, limits }) => {
+    if (!agent.config.get().door) throw new Refused(403, 'this replica does not take messages at the moment');
+    limits.check(request.headers['fly-client-ip'] ?? request.headers['x-forwarded-for']?.split(',')[0] ?? request.socket.remoteAddress, agent.now().getTime());
+    return agent.meet({ from: body.from, about: body.about, minutes: body.minutes, slots: body.slots, pick: body.pick ?? null, key: typeof body.key === 'string' ? body.key : null });
+  },
   // The wrapped memory key is for someone signed in. A stranger has no use for it, so a stranger is not sent it.
   'GET /owner/challenge': ({ agent, request }) => {
     const isOwner = agent.owner.isSignedIn(tokenOf(request));
@@ -315,8 +335,8 @@ async function exampleRoute(request, response, { url, examples, limits }) {
 // ---- The demo's talk ----
 // /demo/<kind> answers for Alex, the made-up person of /demo, with the model this replica's owner chose and Alex's facts
 // alone (src/demo-talk.js): nothing of the owner's is handed in. Strangers use it, so it has a pool of its own.
-// /demo/chat, /demo/visitor, /demo/dinner or /demo/learn
-const DEMO_PATH = /^\/demo\/(chat|visitor|dinner|learn)$/;
+// /demo/chat, /demo/visitor, /demo/dinner, /demo/learn or /demo/meet
+const DEMO_PATH = /^\/demo\/(chat|visitor|dinner|learn|meet)$/;
 
 async function demoRoute(request, response, { url, agent, demo, limits }) {
   if (!demo || request.method !== 'POST') throw new Refused(404, 'not found');
@@ -440,5 +460,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const agent = new Agent({ dir, examples, machine: new Machine() });
   agent.start();
   const port = Number(process.env.PORT ?? DEFAULT_PORT);
-  makeServer(agent, { examples, demo: new DemoTalk({ settings: () => agent.config.get() }) }).listen(port, () => console.log(`listening on ${port}`));
+  makeServer(agent, { examples, demo: new DemoTalk({ settings: () => agent.config.get(), examples }) }).listen(port, () => console.log(`listening on ${port}`));
 }

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { GitHub, makeAbilities } from './abilities.js';
 import { Awake } from './awake.js';
+import { Calendar } from './calendar.js';
 import { Config } from './config.js';
 import { familyDinner } from './dinner.js';
 import { Gate } from './gate.js';
@@ -13,6 +14,7 @@ import { factHas, has } from './leaveout.js';
 import { Log } from './log.js';
 import { Machine, MachineError, SavePoints } from './machine.js';
 import { Mail, MailWatch } from './mail.js';
+import { Meetings } from './meetings.js';
 import { Model } from './model.js';
 import { Owner, SignInError } from './owner.js';
 import { ProfileError, Profiles } from './profiles.js';
@@ -45,6 +47,8 @@ const AGENT_ASKS_PER_DAY = 300;
 // Each proposed fact is a message to the owner.
 const AGENT_PROPOSALS_PER_DAY = 20;
 const AGENT_WAITING = 5;
+// Each time another replica asks for is a message to the owner, so only a few may wait at once.
+const MEETINGS_WAITING = 5;
 // Past selves at the family dinner: the five save points the Sprite keeps mounted.
 const PAST_SELVES = 5;
 const DIARY_SLEEPS = 200;
@@ -86,7 +90,10 @@ export class Agent {
     this.github = new GitHub({ connector: () => this.connector('github'), call });
     this.slack = new Slack({ connector: () => this.connector('slack'), call });
     this.mail = new Mail({ connector: () => this.connector('composio'), account: () => this.config.get().mailAccount, call });
-    this.abilities = makeAbilities({ github: this.github, slack: this.slack, mail: this.mail, config: this.config, notes: this.notes, reminders: this.reminders, mine: this.mine, examples, fetchImpl, now });
+    this.calendar = new Calendar({ connector: () => this.connector('composio'), account: () => this.config.get().calendarAccount, call });
+    // A time two replicas agreed meets the gate like any other act, so it is the owner's rules that say whether it waits.
+    this.meetings = new Meetings({ log: new Log(file('meetings.jsonl')), calendar: this.calendar, config: this.config, examples, owner: () => this.owner.record, propose: (request) => this.gate.request(request), fetchImpl, now });
+    this.abilities = makeAbilities({ github: this.github, slack: this.slack, mail: this.mail, meetings: this.meetings, config: this.config, notes: this.notes, reminders: this.reminders, mine: this.mine, examples, fetchImpl, now });
     this.gate = new Gate({
       rulesLog: new Log(file('rules.jsonl')),
       heldLog: new HeldLog({ plain: new Log(file('held.jsonl')), sealed: this.letters, isPrivate: (r) => r.action.startsWith('mail.') }),
@@ -253,9 +260,13 @@ export class Agent {
   }
 
   async talk(text) {
+    const before = new Set(this.gate.held().map((r) => r.id));
     const done = await this.replica.talk({ text, history: this.#chat });
     this.#chat = [...this.#chat, { role: 'user', content: text }, { role: 'assistant', content: done.reply }].slice(-CHAT_TURNS);
-    return done;
+    // A time found in this talk waits as a request of its own, made inside the search for it. The talk shows it too.
+    const found = this.gate.held().filter((r) => r.state === 'waiting' && r.action === 'meeting.set' && r.actor === 'owner' && !before.has(r.id))
+      .map((r) => ({ id: r.id, state: 'held', why: r.why, action: r.action, what: this.abilities[r.action].what(r.params) }));
+    return { ...done, did: [...done.did, ...found] };
   }
 
   // Choosing the account is the owner's yes to searches of it when they ask. Writing still waits for a yes each time.
@@ -457,6 +468,34 @@ export class Agent {
     if (done.state === 'refused') throw new AbilityError(done.why);
     if (done.state !== 'done') throw Object.assign(new Error(`the other replica did not answer: ${done.why}`), { status: 502 });
     return { reply: done.result };
+  }
+
+  /* ---------- times with other replicas ---------- */
+
+  // Another replica asks which of its times suit, or names the one its owner took (`pick`). No model reads any of it.
+  // An owner who has not allowed this by a rule is not asked each time: the one who asked will not come back for the
+  // answer, so to them the door is closed.
+  async meet({ from, about, minutes, slots, pick = null, key = null }) {
+    const person = key ? this.people.records.find((p) => p.key === hash(key)) : null;
+    const actor = person ? person.name : 'visitor';
+    const asked = this.abilities['meeting.answer'].check({ from: person?.name ?? from, about, minutes, slots: pick === null ? slots : [pick] });
+    if (!this.gate.allows({ actor, action: 'meeting.answer', params: asked })) return { state: 'closed' };
+    const done = await this.gate.request({ actor, action: 'meeting.answer', params: asked });
+    if (done.state !== 'done') return { state: 'closed' };
+    if (pick === null) return { state: 'done', slots: done.result };
+    return done.result.length ? this.#takeMeeting({ actor, ...asked, start: done.result[0] }) : { state: 'refused' };
+  }
+
+  // The time the other owner took. Here it is one more request to the gate, so this owner says yes on their side too.
+  async #takeMeeting({ actor, from, about, minutes, start }) {
+    const waiting = this.gate.held().filter((r) => r.state === 'waiting' && r.action === 'meeting.set' && r.actor === actor);
+    if (waiting.some((r) => r.params.start === start && r.params.name === from)) return { state: 'held' };
+    if (waiting.length >= MEETINGS_WAITING) return { state: 'refused' };
+    const params = this.abilities['meeting.set'].check({ name: from, about, start, minutes, offered: [start], yes: [start] });
+    // Without a key of their own, who they speak for is only what they say.
+    const who = actor === 'visitor' ? `A replica that says it speaks for ${from}` : `${from}'s replica`;
+    const done = await this.gate.request({ actor, action: 'meeting.set', params, about: `${who} asks for this time` });
+    return { state: done.state === 'done' || done.state === 'held' ? done.state : 'refused' };
   }
 
   /* ---------- the owner's own agents, through the MCP door ---------- */

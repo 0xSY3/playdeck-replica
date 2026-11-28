@@ -321,3 +321,43 @@ test('an agent proposes a few facts at a time, and a yes waits until the memory 
   assert.ok((await w.ask('/owner/state', { cookie })).body.held.some((r) => r.id === first.id), 'still waiting');
   w.close();
 });
+
+test('another replica learns which times suit only through an open door and a rule, and never why', async () => {
+  const w = await serve();
+  const { cookie } = await arrive(w);
+  // The clock stands at Wednesday 25 November 2026, 10:00 UTC, and the owner takes meetings on weekdays from 09:00 to
+  // 17:00: of these three times on Thursday only the middle one is inside those hours.
+  const slots = ['2026-11-26T08:00:00.000Z', '2026-11-26T11:00:00.000Z', '2026-11-26T17:00:00.000Z'];
+  const body = { from: 'Lena', about: 'the December issue', minutes: 30, slots };
+  assert.equal((await w.ask('/meet', { body })).status, 403);
+  await w.ask('/owner/settings', { body: { door: true }, cookie });
+  // No rule lets it answer alone, and an answer held for the owner would reach nobody: nothing is said or kept.
+  assert.deepEqual((await w.ask('/meet', { body })).body, { state: 'closed' });
+  assert.equal(w.agent.gate.held().length, 0);
+  w.agent.gate.setRules([{ action: 'meeting.answer', effect: 'allow', perDay: 50 }]);
+  assert.deepEqual((await w.ask('/meet', { body })).body, { state: 'done', slots: ['2026-11-26T11:00:00.000Z'] });
+  assert.equal((await w.ask('/meet', { body, origin: 'https://elsewhere.example' })).status, 403);
+  for (const odd of [{ ...body, slots: 'tomorrow' }, { ...body, slots: ['2026-11-26 11:00'] }, { ...body, minutes: 7 }, { ...body, slots: Array(31).fill(slots[1]) }, { about: 'x' }]) {
+    assert.equal((await w.ask('/meet', { body: odd })).status, 400, JSON.stringify(odd).slice(0, 80));
+  }
+
+  // The time the other owner took waits for this owner's yes, once however often it is sent.
+  const picked = { ...body, slots: [], pick: slots[1] };
+  assert.deepEqual((await w.ask('/meet', { body: picked })).body, { state: 'held' });
+  assert.deepEqual((await w.ask('/meet', { body: picked })).body, { state: 'held' });
+  assert.deepEqual((await w.ask('/meet', { body: { ...picked, pick: slots[0] } })).body, { state: 'refused' });
+  const waiting = (await w.ask('/owner/state', { cookie })).body.held;
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0].about, 'A replica that says it speaks for Lena asks for this time');
+  const { state } = (await w.ask('/owner/approve', { body: { id: waiting[0].id }, cookie })).body;
+  assert.equal(state, 'done');
+  assert.deepEqual((await w.ask('/owner/state', { cookie })).body.meetings.map((m) => [m.start, m.minutes, m.with]), [[slots[1], 30, 'Lena']]);
+  // Once set, that time is no longer free for anyone else who asks.
+  assert.deepEqual((await w.ask('/meet', { body })).body, { state: 'done', slots: [] });
+
+  // Counted like a stranger's questions, a few a minute from one address.
+  let last;
+  for (let i = 0; i < 12; i += 1) last = await w.ask('/meet', { body });
+  assert.equal(last.status, 429);
+  w.close();
+});

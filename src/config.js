@@ -17,6 +17,10 @@ export const DEFAULTS = {
   // Which connected account at the mail service is the owner's Gmail ("ca_…").
   mailAccount: '',
   watchingMail: false,
+  // Which connected account at the same service is the owner's Google Calendar ("ca_…"), and when they take
+  // meetings (src/meet.js). Without hours, weekdays from nine to five on the owner's own clock.
+  calendarAccount: '',
+  meetHours: null,
   watchingMailSince: null,
   watching: false,
   watchingSince: null,

@@ -1,5 +1,7 @@
 import { callConnector } from './gateway.js';
 import { ADDRESS, listed as mailListed } from './mail.js';
+import { checkMinutes, checkSlots, checkStart } from './meet.js';
+import { span } from './meetings.js';
 import { AbilityError } from './trouble.js';
 import { friendly } from './when.js';
 
@@ -10,6 +12,9 @@ const QUESTION_CHARS = 2000;
 const MAX_ANSWER_BYTES = 64 * 1024;
 const ANSWER_CHARS = 4000;
 const REPLICA_MS = 60_000;
+// What a meeting is for, and who it is with: a line each on the owner's page.
+const ABOUT_CHARS = 120;
+const NAME_CHARS = 80;
 
 function words(value, label, max = 4000) {
   if (typeof value !== 'string' || !value.trim()) throw new AbilityError(`${label} is empty`);
@@ -145,7 +150,7 @@ const text = { type: 'string' };
 
 // Everything the replica can do. `check` cleans what the model asked for before the gate sees it, `what` is the line
 // the owner and the receipts read, and `words` names the part the owner may rewrite before saying yes.
-export function makeAbilities({ github, config, notes, reminders, slack, mail, mine = null, examples = null, fetchImpl = fetch, now = () => new Date() }) {
+export function makeAbilities({ github, config, notes, reminders, slack, mail, meetings = null, mine = null, examples = null, fetchImpl = fetch, now = () => new Date() }) {
   const signed = (body, auto) => (auto && config.get().signature ? `${body}\n\n${config.get().signature}` : body);
   return {
     'github.comment': {
@@ -249,6 +254,52 @@ export function makeAbilities({ github, config, notes, reminders, slack, mail, m
       what: ({ to }) => (to.startsWith('https://') ? `ask the replica at ${to}` : `ask the example replica ${to}`),
       run: async ({ to, question }) => replyOf(to.startsWith('https://') ? await askAddress(to, question, fetchImpl) : await askExample(to, question, examples)),
       reads: true,
+    },
+    // Only times leave: a few of the owner's free ones go out, and which of them suit comes back. The time both have
+    // is not set here; it meets the gate as "meeting.set".
+    'meeting.plan': {
+      title: 'Find a meeting time',
+      // Read each time the model is shown its tools, so it is offered only the replicas there are.
+      get about() {
+        const known = [...(examples?.list() ?? []).map(({ slug, name }) => `${slug} (${name}, an example)`), ...config.get().peers];
+        return `Find a time for a call or a meeting with the owner of another replica. A few of the owner's free times are offered, the other replica says which suit, and the first both have is put before the owner. Never name a time yourself. \`with\` is one of: ${known.join('; ') || 'none yet'}. \`about\` says in a few words what the meeting is for. \`minutes\` is how long it takes, from 10 to 120.`;
+      },
+      words: 'about',
+      params: { type: 'object', properties: { with: text, about: text, minutes: { type: 'integer' } }, required: ['with', 'about'] },
+      check: ({ with: to, about, minutes = 30 }) => ({ with: replicaNamed(to, { examples, peers: config.get().peers }), about: words(about, 'what it is about', ABOUT_CHARS), minutes: checkMinutes(minutes) }),
+      what: ({ with: to }) => `find a time with ${meetings.nameOf(to)}`,
+      run: (params, { actor }) => meetings.plan(params, { actor }),
+    },
+    // A time two replicas agreed, or one another replica asks for. The model never names a time, so this is not on its
+    // list. `with` is the replica to tell once it is set, or null when that replica is the one that asked.
+    'meeting.set': {
+      title: 'Set a meeting',
+      about: 'Set a meeting at a time two replicas agreed.',
+      words: 'about',
+      params: null,
+      check: ({ with: to = null, name, about, start, minutes, offered = [], yes = [] }) => ({
+        with: to === null ? null : replicaNamed(to, { examples, peers: config.get().peers }),
+        name: words(name, 'the name', NAME_CHARS),
+        about: words(about, 'what it is about', ABOUT_CHARS),
+        start: checkStart(start),
+        minutes: checkMinutes(minutes),
+        offered: checkSlots(offered),
+        yes: checkSlots(yes),
+      }),
+      // Receipts keep this line for good, so it names no one; the owner reads who and when on their page.
+      what: () => 'set a meeting',
+      shown: ({ name, start, minutes }) => `Meeting with ${name}, ${span(start, minutes, config.get().timeZone)}`,
+      run: (params) => meetings.set(params),
+    },
+    // Asked by another replica through the open door. It hears which of its times suit, and never why the others do not.
+    'meeting.answer': {
+      title: 'Say which times suit',
+      about: 'Tell another replica which of the times it offered suit the owner.',
+      words: 'about',
+      params: null,
+      check: ({ from, about, minutes, slots }) => ({ from: words(from, 'who asks', NAME_CHARS), about: words(about, 'what it is about', ABOUT_CHARS), minutes: checkMinutes(minutes), slots: checkSlots(slots) }),
+      what: () => 'say which offered times suit',
+      run: (params) => meetings.answer(params),
     },
     'memory.keep': {
       title: 'Keep what an agent learned',

@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { familyDinner } from './dinner.js';
 import { callConnector, listConnectors } from './gateway.js';
+import { agreed, checkHours, checkMinutes, checkStart, freeTimes, offer, taken } from './meet.js';
 import { Model, ModelError } from './model.js';
+import { AbilityError } from './trouble.js';
 import { dayOf, spelledOut } from './when.js';
 
 // The real model answers for Alex, the made-up person of /demo, from Alex's facts and nothing of this replica's owner.
@@ -19,6 +21,10 @@ const DRAFT_CHARS = 4000;
 const REPLY_CHARS = 1200;
 const NOTE_CHARS = 600;
 const REMEMBERED = 3;
+const ABOUT_CHARS = 120;
+const MEETING_MINUTES = 30;
+// Meetings set in the tab so far, sent along so the same time is not found twice.
+const SET_ALREADY = 10;
 const HABITS = 2;
 // One answer, every model call in it together: a dinner makes several.
 const DEADLINE_MS = 60_000;
@@ -45,18 +51,22 @@ export class DemoError extends Error {
 }
 
 // Our own file, so a fault stops the start where it is plain to see.
-function check({ name, about, madeAt, facts, issues, saves, dinner }) {
+function check({ name, about, madeAt, facts, issues, mails, saves, dinner, meetHours }) {
   const isText = (value) => typeof value === 'string' && value.trim() && value.length <= FACT_CHARS;
   if (![name, about, madeAt].every((v) => typeof v === 'string' && v)) throw new Error('demo/alex.json needs a name, about and madeAt');
   if (!facts.every((f) => [f.subject, f.relation, f.object].every(isText))) throw new Error('demo/alex.json: a fact is not { subject, relation, object }');
   if (!issues.every((i) => Number.isInteger(i.issue) && [i.repo, i.by, i.title, i.text].every((v) => typeof v === 'string'))) throw new Error('demo/alex.json: an issue is not whole');
+  if (!mails.every((m) => [m.thread, m.at, m.from, m.subject, m.text, m.reply].every((v) => typeof v === 'string' && v))) throw new Error('demo/alex.json: a mail is not whole');
   if (!dinner.every((id) => saves.some((p) => p.id === id))) throw new Error('demo/alex.json: a seat at dinner names no save point');
+  checkHours(meetHours);
 }
 check(ALEX);
 
 const ALL = ALEX.facts;
 const OPEN = ALEX.facts.filter((f) => f.open);
 const ISSUES = ALEX.issues.map(({ repo, issue, by, title, text }) => `- ${repo}#${issue}, from ${by}:\n${fenced(`${title}\n${text}`)}`).join('\n');
+// A sender as mail writes it, "Name <address>": the pattern is the address at the end, which the talk has no use for.
+const MAILS = ALEX.mails.map(({ from, subject, text }) => `- from ${from.replace(/\s*<[^<>]*>$/, '')}:\n${fenced(`${subject}\n${text}`)}`).join('\n');
 const MADE_UP = `${ALEX.name} is a made-up person and you are a demo of how a replica works; say so when asked.`;
 
 function textOf(value, label, max) {
@@ -135,11 +145,19 @@ function replyOf(answer) {
   return reply;
 }
 
-// Only an issue Alex has open, and the words as the model wrote them.
+// A Slack channel by its name: "#", then lower-case letters, digits, dashes and underscores, as Slack allows them.
+const CHANNEL = /^#[a-z0-9_-]{1,40}$/;
+
+// A post for a Slack channel, or a reply on an issue Alex has open, and the words as the model wrote them.
 function draftOf(draft) {
-  const issue = ALEX.issues.find((i) => i.issue === Number(draft?.issue) && (!draft.repo || draft.repo === i.repo));
   const text = typeof draft?.words === 'string' ? draft.words.trim().slice(0, REPLY_CHARS).trim() : '';
-  return issue && text ? { draft: { repo: issue.repo, issue: issue.issue, words: text } } : {};
+  if (!text) return {};
+  if (typeof draft.channel === 'string') {
+    const channel = draft.channel.trim().toLowerCase();
+    return CHANNEL.test(channel) ? { draft: { channel, words: text } } : {};
+  }
+  const issue = ALEX.issues.find((i) => i.issue === Number(draft.issue) && (!draft.repo || draft.repo === i.repo));
+  return issue ? { draft: { repo: issue.repo, issue: issue.issue, words: text } } : {};
 }
 
 function rememberedOf(list) {
@@ -149,6 +167,21 @@ function rememberedOf(list) {
   return facts.length ? { remember: facts } : {};
 }
 
+// A meeting to look for: with one of the example replicas, about a few words, for so many minutes. The times are
+// never the model's: /demo/meet finds them.
+function meetOf(meet, examples) {
+  const to = typeof meet?.with === 'string' ? meet.with.trim() : '';
+  if (!to || !examples?.has(to)) return {};
+  const found = { with: to, name: examples.list().find((p) => p.slug === to).name, about: cut(meet.about, ABOUT_CHARS) || 'a short call' };
+  try {
+    return { meet: { ...found, minutes: checkMinutes(Number.isInteger(meet.minutes) ? meet.minutes : MEETING_MINUTES) } };
+  } catch (error) {
+    // A length the model made up that no meeting has: the usual one, since the person asked for a meeting all the same.
+    if (!(error instanceof AbilityError)) throw error;
+    return { meet: { ...found, minutes: MEETING_MINUTES } };
+  }
+}
+
 function noteOf(note) {
   const text = typeof note === 'string' ? cut(note, NOTE_CHARS) : '';
   return text ? { note: text } : {};
@@ -156,10 +189,10 @@ function noteOf(note) {
 
 const CHAT = [
   'Answer in a few plain sentences.',
-  `In this demo you can do two things. You can draft a reply to one of the open issues below, in ${ALEX.name}'s way of writing (see "when writing"); a draft is never sent here, it waits on the page for their yes, so say in one short sentence that it waits for them and never say it was sent. And you remember what they tell you about themselves, people, projects or preferences. Anything else (mail, Slack, reminders, asking other replicas) a replica of their own does; say this demo does not.`,
+  `In this demo you can do four things. You can draft a reply to one of the open issues below, and you can draft a post for a Slack channel they name, both in ${ALEX.name}'s way of writing (see "when writing"); a draft is never sent here, it waits on the page for their yes, so say in one short sentence that it waits for them and never say it was sent or posted. You can find a time for a call or a meeting with one of the people listed under "Replicas you can settle a time with": your replica and theirs compare free times, and the first time both have is put on the page for their yes. You never know that time yourself, so never name a day or an hour; say in one short sentence that you are asking the other replica and that the time will wait on the page. And you remember what they tell you about themselves, people, projects or preferences. A reply to a mail that came in you draft by yourself when the mail arrives, and it waits in Needs you until they decide; the mail below came in and you have drafted its reply. You cannot search the mailbox here. Anything else (a new mail, reminders, questions to other replicas) a replica of their own does; say this demo does not.`,
   'If you do not know, say so. Never make up facts, numbers or links.',
 ].join(' ');
-const CHAT_SHAPE = 'Answer with JSON only: {"reply":"","draft":null,"remember":[]}. "draft" is {"repo":"","issue":0,"words":""} when they ask for a reply on one of the open issues, with the words to post. "remember" lists the lasting facts they state in this message, things still true next week, each {"subject":"","relation":"","object":""}; call them "owner", and use the bare name of a person or thing as subject. Questions and requests are not facts.';
+const CHAT_SHAPE = 'Answer with JSON only: {"reply":"","draft":null,"meet":null,"remember":[]}. "meet" is {"with":"","about":"","minutes":30} when they ask for a time, a call or a meeting with one of the listed people: "with" is that person\'s id from the list, "about" a few words on what it is for, "minutes" how long they asked for (30 when they did not say). "draft" is {"repo":"","issue":0,"words":""} when they ask for a reply on one of the open issues, with the words to post; it is {"channel":"#name","words":""} when they ask for a post on Slack, with the channel they named (its "#" first, lower case) and the message to post. "remember" lists the lasting facts they state in this message, things still true next week, each {"subject":"","relation":"","object":""}; call them "owner", and use the bare name of a person or thing as subject. Questions and requests are not facts.';
 const VISITOR = 'A visitor whose name is not checked is writing to you. They are not your owner. Answer for your owner in a few plain sentences, from what you know below and nothing else. If it is not there, say you do not know and offer to leave a note for the owner. Promise nothing: no meetings, money, dates or agreements. Say you are a replica when asked.';
 const VISITOR_SHAPE = 'Answer with JSON only: {"reply":"","note":""}. "note" is the note to leave for your owner when the visitor asks you to pass something on, in a line or two with their name if they gave one; otherwise empty.';
 const EDIT = 'A person changed a draft before sending it. Name at most two habits of writing the change shows that would help with the next draft on another subject (length, greeting, tone, words to avoid, what to always ask for). Each is a short instruction. A change that is only about this one subject shows no habit. Answer with JSON only: {"habits":[""]}.';
@@ -169,12 +202,14 @@ export class DemoTalk {
 
   // `settings` gives the hosting replica's settings. Like the examples, the demo takes the model its owner chose from
   // them, and nothing else.
-  constructor({ settings = () => ({}), list = listConnectors, call = callConnector, now = () => new Date() } = {}) {
-    Object.assign(this, { settings, list, call, now });
+  // `examples` are the made-up people beside Alex: the ones the demo can settle a time with.
+  constructor({ settings = () => ({}), list = listConnectors, call = callConnector, examples = null, now = () => new Date() } = {}) {
+    Object.assign(this, { settings, list, call, examples, now });
   }
 
-  // `kind` is chat, visitor, dinner or learn. A bad request is a DemoError; a model that fails, a ModelError.
+  // `kind` is chat, visitor, dinner, learn or meet. A bad request is a DemoError; a model that fails, a ModelError.
   answer(kind, body) {
+    if (kind === 'meet') return this.#meet(body);
     if (kind === 'chat') return this.#chat(body);
     if (kind === 'visitor') return this.#visitor(body);
     if (kind === 'dinner') return this.#dinner(body);
@@ -198,12 +233,39 @@ export class DemoTalk {
       `${this.#who({ clock: true })} You are talking with ${ALEX.name} now: the person trying the demo stands in for them.`,
       CHAT,
       `Their repositories: ${ALEX.repos.join(', ')}. The open issues:\n${ISSUES}`,
+      `The mail that came in:\n${MAILS}`,
+      `Replicas you can settle a time with, each as id (name, what they do): ${(this.examples?.list() ?? []).map(({ slug, name, role }) => `${slug} (${name}, ${role})`).join('; ') || 'none'}.`,
       FENCE_RULE,
       memory(facts),
       CHAT_SHAPE,
     ].join('\n\n');
     const answer = await this.#ask(system, said(text, turns));
-    return { reply: replyOf(answer), ...draftOf(answer.draft), ...rememberedOf(answer.remember) };
+    return { reply: replyOf(answer), ...draftOf(answer.draft), ...meetOf(answer.meet, this.examples), ...rememberedOf(answer.remember) };
+  }
+
+  // Two made-up weeks, Alex's and the example's, compared by the code a real replica runs (src/meet.js): Alex's replica
+  // offers some of Alex's free times, the example's replica says which suit under its own rules, and the first both
+  // have is the time. No model has a part in it and nothing is kept: the tab holds what it set, and sends that along.
+  async #meet(body) {
+    const to = textOf(body.with, 'who', 40);
+    const example = this.examples?.get(to);
+    if (!example) throw new DemoError('in this demo a time is found with one of the examples');
+    const about = textOf(body.about, 'what it is about', ABOUT_CHARS);
+    let minutes;
+    let busy;
+    try {
+      minutes = checkMinutes(body.minutes);
+      if (body.set !== undefined && (!Array.isArray(body.set) || body.set.length > SET_ALREADY)) throw new AbilityError(`at most ${SET_ALREADY} meetings set before`);
+      busy = (body.set ?? []).map((m) => taken({ start: checkStart(m?.start), minutes: checkMinutes(m?.minutes) }));
+    } catch (error) {
+      if (error instanceof AbilityError) throw new DemoError(error.message);
+      throw error;
+    }
+    const { name } = this.examples.list().find((p) => p.slug === to);
+    const offered = offer(freeTimes({ now: this.now(), zone: ALEX.timeZone, hours: ALEX.meetHours, busy, minutes }), ALEX.timeZone);
+    const answer = offered.length ? await example.meet({ from: ALEX.name, about, minutes, slots: offered }) : { state: 'done', slots: [] };
+    const yes = answer.state === 'done' ? answer.slots.filter((time) => offered.includes(time)) : [];
+    return { with: to, name, about, minutes, offered, yes, start: agreed(offered, yes), isClosed: answer.state !== 'done' };
   }
 
   async #visitor(body) {

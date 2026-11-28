@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { request } from 'node:http';
 import { test } from 'node:test';
 import { ALEX, DemoTalk } from '../src/demo-talk.js';
+import { Examples } from '../src/examples.js';
 import { GatewayError } from '../src/gateway.js';
 import { makeServer } from '../src/server.js';
 import { ORIGIN, RP_ID, world } from './helpers.js';
@@ -18,7 +19,7 @@ const plain = ({ subject, relation, object }) => ({ subject, relation, object })
 
 // A host replica with an owner, facts, notes and people of its own, and the demo beside it. `model` answers each chat
 // request; `call` and `list` replace the connector calls when a test needs them to fail.
-async function serve(t, { model = () => SAID('{"reply":"Hello."}'), call, list = async () => [MODEL] } = {}) {
+async function serve(t, { model = () => SAID('{"reply":"Hello."}'), call, list = async () => [MODEL], withExamples = false } = {}) {
   const host = world({ model: () => SAID('the host model') });
   host.enroll();
   host.agent.mine.learn({ subject: 'owner', relation: 'banks with', object: 'Quillon Harbour Bank', source: 'owner' });
@@ -35,6 +36,7 @@ async function serve(t, { model = () => SAID('{"reply":"Hello."}'), call, list =
     }),
     settings: () => host.agent.config.get(),
     now: () => host.clock.at,
+    ...(withExamples && { examples: new Examples({ dir: host.dir, list, call: async () => Response.json({}), now: () => host.clock.at, settings: () => host.agent.config.get() }) }),
   });
   const server = makeServer(host.agent, { demo }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -161,7 +163,9 @@ test('each answer has the shape the page acts on, and no more', async (t) => {
   assert.deepEqual(await chat(), { reply: 'I wrote it. It waits for your yes.', draft: { repo: 'acme/site', issue: 41, words: 'Which version are you on?' }, remember: [{ subject: 'owner', relation: 'likes', object: 'tea' }] });
   said = JSON.stringify({ reply: 'Done.', draft: { issue: '43', words: 'Yes, it ships to Norway.' } });
   assert.deepEqual((await chat()).draft, { repo: 'acme/site', issue: 43, words: 'Yes, it ships to Norway.' });
-  for (const draft of [{ issue: 99, words: 'x' }, { repo: 'acme/tide', issue: 41, words: 'x' }, { issue: 41, words: ' ' }, 'reply on 41']) {
+  said = JSON.stringify({ reply: 'It waits for your yes.', draft: { channel: ' #General ', words: 'tide 1.4.2 is out.', issue: 41 } });
+  assert.deepEqual((await chat()).draft, { channel: '#general', words: 'tide 1.4.2 is out.' });
+  for (const draft of [{ issue: 99, words: 'x' }, { repo: 'acme/tide', issue: 41, words: 'x' }, { issue: 41, words: ' ' }, 'reply on 41', { channel: 'general', words: 'x' }, { channel: '#two words', words: 'x' }, { channel: '', words: 'x' }, { channel: '#general', words: ' ' }]) {
     said = JSON.stringify({ reply: 'Done.', draft });
     assert.deepEqual(await chat(), { reply: 'Done.' }, JSON.stringify(draft));
   }
@@ -195,4 +199,41 @@ test('at dinner each past self answers from the facts Alex had opened by its sav
   assert.equal(Date.parse(body.selves.at(-1).at), w.clock.at.getTime() - (Date.parse(ALEX.madeAt) - Date.parse(v1.at)) - 3 * 60_000);
   const prompts = w.asked.map(({ body: sent }) => system(sent));
   assert.ok(prompts.every((p) => !p.includes('189 euros') && !p.includes('never takes calls before')));
+});
+
+test('a time is found between Alex\'s made-up week and an example\'s, and one already set is not found again', async (t) => {
+  let said = '';
+  const w = await serve(t, { model: () => SAID(said), withExamples: true });
+  // The clock stands at Wednesday 25 November 2026, 10:00 UTC, which is Lisbon's time too. Alex takes calls from
+  // 11:00 and Lena until 16:00 in Berlin, each with stretches that are never free: Thursday at 11:00 is the first
+  // time both have.
+  const asked = { with: 'lena-fischer', about: 'the December issue', minutes: 10 };
+  const first = (await w.ask('/demo/meet', asked)).body;
+  assert.deepEqual({ ...first, offered: null, yes: null }, { ...asked, name: 'Lena Fischer', offered: null, yes: null, start: '2026-11-26T11:00:00.000Z', isClosed: false });
+  assert.ok(first.offered.length > 6 && first.offered.length <= 30);
+  assert.ok(first.yes.length > 0 && first.yes.length < first.offered.length && first.yes.every((time) => first.offered.includes(time)));
+  const second = (await w.ask('/demo/meet', { ...asked, set: [{ start: first.start, minutes: 10 }] })).body;
+  assert.equal(second.start, '2026-11-26T11:30:00.000Z');
+  assert.ok(!second.offered.includes(first.start));
+  // No model had a part in it.
+  assert.equal(w.asked.length, 0);
+
+  for (const body of [{ ...asked, with: 'nobody' }, { ...asked, with: 7 }, { ...asked, minutes: 7 }, { ...asked, about: ' ' }, { ...asked, set: 'x' }, { ...asked, set: [{ start: 'Thursday', minutes: 10 }] }, { ...asked, set: Array(11).fill({ start: first.start, minutes: 10 }) }]) {
+    assert.equal((await w.ask('/demo/meet', body)).status, 400, JSON.stringify(body).slice(0, 80));
+  }
+
+  // What the model may ask for: a time with one of the examples, of a length a meeting can have.
+  const chat = async (meet) => {
+    said = JSON.stringify({ reply: 'I am asking.', meet });
+    return (await w.ask('/demo/chat', { text: 'Find ten minutes with Lena' })).body;
+  };
+  assert.deepEqual(await chat({ with: ' lena-fischer ', about: 'the December issue', minutes: 10 }), { reply: 'I am asking.', meet: { ...asked, name: 'Lena Fischer' } });
+  assert.deepEqual((await chat({ with: 'lena-fischer', about: '', minutes: 7 })).meet, { with: 'lena-fischer', name: 'Lena Fischer', about: 'a short call', minutes: 30 });
+  for (const meet of [{ with: 'nobody', about: 'x', minutes: 10 }, { about: 'x' }, 'lena-fischer', null]) assert.deepEqual(await chat(meet), { reply: 'I am asking.' }, JSON.stringify(meet));
+});
+
+test('without examples the demo finds no times and offers none to the model', async (t) => {
+  const w = await serve(t, { model: () => SAID(JSON.stringify({ reply: 'I am asking.', meet: { with: 'lena-fischer', about: 'x', minutes: 10 } })) });
+  assert.equal((await w.ask('/demo/meet', { with: 'lena-fischer', about: 'x', minutes: 10 })).status, 400);
+  assert.deepEqual((await w.ask('/demo/chat', { text: 'Find ten minutes with Lena' })).body, { reply: 'I am asking.' });
 });

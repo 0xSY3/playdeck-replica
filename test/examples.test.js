@@ -59,7 +59,7 @@ async function arrive(w) {
 
 test('the example people are made up, say so, and know enough to talk', () => {
   const files = readdirSync(FOLDER).filter((name) => name.endsWith('.json'));
-  assert.equal(files.length, 4);
+  assert.equal(files.length, 5);
   for (const name of files) {
     const person = JSON.parse(readFileSync(new URL(name, FOLDER), 'utf8'));
     assert.equal(person.example, true, name);
@@ -75,7 +75,7 @@ test('each example is seeded from its file, with a name and no way in, and a res
   const host = world();
   const { examples } = examplesFor(host);
   const listed = examples.list();
-  assert.equal(listed.length, 4);
+  assert.equal(listed.length, 5);
   for (const { slug, name, about, colour, tags, knows, example } of listed) {
     const agent = examples.get(slug);
     assert.equal(example, true);

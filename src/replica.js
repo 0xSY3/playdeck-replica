@@ -9,7 +9,7 @@ const MAX_LEARNED = 6;
 const FACT_CHARS = 160;
 // Relation for what the owner's edits teach about how to write. These reach drafts; other facts of the owner's do not.
 export const STYLE = 'when writing';
-const OWN_TOOLS = ['github.comment', 'github.open_issue', 'slack.post', 'reminder.set', 'replica.ask'];
+const OWN_TOOLS = ['github.comment', 'github.open_issue', 'slack.post', 'reminder.set', 'replica.ask', 'meeting.plan'];
 const MAIL_TOOLS = ['mail.find', 'mail.write'];
 const VISITOR_TOOLS = ['note.leave'];
 

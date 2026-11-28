@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import { Agent } from '../src/agent.js';
 import { ALEX } from '../src/demo-talk.js';
 import { Machine } from '../src/machine.js';
+import { addressOf } from '../src/mail.js';
 import { makeServer } from '../src/server.js';
 import { ORIGIN, RP_ID, device } from '../test/helpers.js';
 
@@ -19,6 +20,12 @@ const START = ALEX.saves[0].at;
 const RULES = [
   { action: 'answer', effect: 'allow', perDay: 40 }, { action: 'note.leave', effect: 'allow' }, { action: 'reminder.set', effect: 'allow' }, { action: 'mail.find', effect: 'allow', perDay: 100 },
   { action: 'github.comment', actor: 'github:jonas-k', effect: 'allow', perDay: 5 }, { action: 'slack.post', effect: 'deny' },
+];
+// Later Alex let it draft posts for Slack again: each one waits for a yes. And with the calendar connected it may look
+// for a time with another replica and say which times suit; the time found still waits.
+const RULES_LATER = [
+  ...RULES.map((rule) => (rule.action === 'slack.post' ? { ...rule, effect: 'ask' } : rule)),
+  { action: 'meeting.plan', effect: 'allow', perDay: 10 }, { action: 'meeting.answer', effect: 'allow', perDay: 20 }, { action: 'meeting.set', effect: 'ask' },
 ];
 // When Alex told the replica each fact that came from no profile, by its object.
 const TOLD_AT = {
@@ -53,6 +60,7 @@ function model(body) {
   const prompt = body.messages[0].content;
   if (/habits of writing/.test(prompt)) return { content: JSON.stringify({ habits }) };
   if (/software agent working for your owner/.test(prompt)) return { content: 'Keep replies under five lines and ask for the version first.' };
+  if (/You look after their mail/.test(prompt)) return { content: JSON.stringify({ reply: ALEX.mails.find((m) => body.messages[1].content.includes(m.subject)).reply, why: '' }) };
   return { content: 'Alex makes Tide, clocks that follow the sea. I can leave a note for them.' };
 }
 
@@ -194,6 +202,17 @@ on(ALEX.saves.find((p) => p.approve).at, async () => {
 on('11-24T18:44', () => agent.gate.request({ actor: 'owner', action: 'slack.post', params: { channel: '#general', message: 'tide 1.4.1 is out, with the night mode fixed.' } }));
 on('11-25T09:10', comment('42', 'github:quickcash-io', 42, 'Thanks, but Tide does not take promotions.', 'Partnership: We would like to promote our token in your README.'));
 on('11-25T09:15', () => agent.decline(held.get('42')));
+on('11-25T12:20', () => {
+    agent.config.set({ calendarAccount: 'ca_Rm4tK8vNq2Ws', meetHours: ALEX.meetHours });
+    agent.gate.setRules(RULES_LATER);
+  });
+// A mail that came in, as the mail watch hands it over: the reply goes to the address it came from.
+for (const { thread, at, from, subject, text } of ALEX.mails) {
+  on(at, async () => {
+    const done = await agent.replica.draftMail({ thread, to: addressOf(from), from, subject, text });
+    if (done.state !== 'held') throw new Error(`the reply to "${subject}" went ${done.state}, not to Alex for a yes`);
+  });
+}
 // Going back restarts the machine, with its memory locked.
 on('11-25T11:59:12', () => agent.lock());
 on('11-25T19:40', comment('41', `github:${issue(41).by}`, 41, 'Which version are you on, and does it happen with the tide tables switched off? If you can, paste the lines around the first error.', `${issue(41).title}: ${issue(41).text}`));
@@ -216,7 +235,7 @@ for (const [time, work] of story) {
   clock.at = new Date(time);
   await work();
 }
-if (agent.gate.held().filter((r) => r.state === 'waiting').length !== 3) throw new Error('three things should wait for Alex');
+if (agent.gate.held().filter((r) => r.state === 'waiting').length !== 3 + ALEX.mails.length) throw new Error('three drafts and a reply to each mail should wait for Alex');
 
 /* ---------- what the pages get ---------- */
 

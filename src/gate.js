@@ -26,10 +26,12 @@ export class Gate {
   }
 
   // The latest record of each held request.
+  // Drafts of mail are kept apart from the rest (sealed, see agent.js), so the log gives them last whenever they were
+  // asked. The owner reads them in the order they were asked.
   held() {
     const latest = new Map();
     this.heldLog.records.forEach((r) => latest.set(r.id, r));
-    return [...latest.values()].map((r) => (r.state === 'waiting' && this.now() - new Date(r.at) > HOLD_MS ? { ...r, state: 'lapsed' } : r));
+    return [...latest.values()].sort((a, b) => a.at.localeCompare(b.at)).map((r) => (r.state === 'waiting' && this.now() - new Date(r.at) > HOLD_MS ? { ...r, state: 'lapsed' } : r));
   }
 
   #usedToday(action, actor) {
@@ -67,6 +69,13 @@ export class Gate {
       return { state: 'held', id: held.id, why };
     }
     return this.#run({ actor, action, params, why });
+  }
+
+  // Whether a request would run at once under the rules as they stand. It changes nothing and leaves no receipt. It is
+  // for a door whose caller will not come back: there, an answer held for the owner would reach no one.
+  allows({ actor, action, params = {} }) {
+    if (!Object.hasOwn(this.actions, action)) return false;
+    return decide(this.rules, { action, actor, usedToday: this.#usedToday(action, actor) }).effect === 'allow' && !this.neverAlone(action, params);
   }
 
   // The owner's own click on their page is their yes, so nothing waits and no one is asked. A rule that says no still
