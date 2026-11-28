@@ -16,8 +16,8 @@ screens are laid out were Playdeck's before the event, and the pages here were w
   (`src/demo-talk.js`); nothing of the real owner's is handed in, and nothing is posted.
 - https://playdeck-b6vx3.sprites.app: the first replica's public page. It takes messages only while its owner has opened
   it.
-- https://playdeck-b6vx3.sprites.app/e/noor-haddad, `/e/ines-valcourt`, `/e/aiyana-brooks`, `/e/juno-abara`: example
-  replicas of four made-up people, each with its own facts and rules. Each page says it is an example, and so does the
+- https://playdeck-b6vx3.sprites.app/e/noor-haddad, `/e/ines-valcourt`, `/e/aiyana-brooks`, `/e/juno-abara`,
+  `/e/lena-fischer`: example replicas of five made-up people, each with its own facts and rules. Each page says it is an example, and so does the
   replica when asked.
 
 ## What it does
@@ -35,6 +35,12 @@ screens are laid out were Playdeck's before the event, and the pages here were w
   until the owner decides, so they can be held while the memory is locked. Talks with the owner are not written down.
 - Mail: through Composio's Gmail, only while the memory is open. A reply goes to the mail's own sender and thread, never to
   an address the model chose, and once the model has read someone's words no rule lets it act without a yes.
+- Meetings: asked for a time with someone, it offers their replica a few of the owner's free times, and theirs says
+  which of them suit. The earliest time both have waits for the owner's yes. All of it is arithmetic on times
+  (`src/meet.js`) with no model in it, and neither side learns why a time does not suit. Another replica reaches it at
+  `POST /meet`, only through an open door and a rule that allows it.
+- Calendar: through Composio's Google Calendar, if connected. The times it shows as busy count when times are offered,
+  and a meeting the owner approved is added with nobody invited. What the events are about is never read.
 - A new key: whoever may have shown their recovery key makes another on the Memory page. Everything is encrypted again
   and the old key opens nothing.
 - Receipts: every decision and act is a line carrying the hash of the line before it. A receipt keeps a hash of the
@@ -90,7 +96,8 @@ Connectors are set up in the Sprites dashboard and granted to Sprites with the l
 - `github`, and `slack` if wanted: the provider's own sign-in.
 - Apify, if wanted: the dashboard's own Apify connector. Only the owner's own LinkedIn and X profiles are read with it,
   when the owner asks; GitHub and web pages are read without it.
-- Composio, if wanted, for Gmail: a project of its own with only Gmail connected. Composio then holds the Google sign-in.
+- Composio, if wanted, for Gmail and Google Calendar: a project of its own with only those two connected. Composio then
+  holds the Google sign-in.
 - `playdeck-telegram`, if wanted: a custom API connector to the Bot API with the token in the URL path.
 
 ## What is not ours
