@@ -88,7 +88,7 @@ export class Agent {
     this.seen = new Log(file('seen.jsonl'));
 
     this.github = new GitHub({ connector: () => this.connector('github'), call });
-    this.slack = new Slack({ connector: () => this.connector('slack'), call });
+    this.slack = new Slack({ connector: (provider) => this.connector(provider), call });
     this.mail = new Mail({ connector: () => this.connector('composio'), account: () => this.config.get().mailAccount, call });
     this.calendar = new Calendar({ connector: () => this.connector('composio'), account: () => this.config.get().calendarAccount, call });
     // A time two replicas agreed meets the gate like any other act, so it is the owner's rules that say whether it waits.
@@ -195,7 +195,7 @@ export class Agent {
     const { askOn, slackChannel } = this.config.get();
     try {
       if (askOn === 'telegram') await (heldId ? this.telegram.ask(text, heldId) : this.telegram.say(text));
-      if (askOn === 'slack') await this.slack.post(slackChannel, text);
+      if (askOn === 'slack') await this.slack.post(slackChannel, text, { as: 'bot' });
     } catch (error) {
       this.receipts.add('not told', { channel: askOn, why: error.message });
     }

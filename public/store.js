@@ -27,6 +27,8 @@ export async function act(path, body, done) {
 export const set = (changes, done = 'Saved') => act('/owner/settings', changes, done);
 
 export const hasApp = (provider, name) => (store.state.connectors ?? []).some((c) => c.provider === provider && (!name || c.name === name));
+// Slack connects as the owner ("slack") or as a bot ("slack_bot"); either one will do.
+export const hasSlack = () => hasApp('slack') || hasApp('slack_bot');
 
 // What the replica can reach. A model or a reader is how it works, not a place it works in, so those come last.
 export function apps() {
@@ -36,7 +38,7 @@ export function apps() {
     { id: 'gmail', name: 'Gmail', on: hasApp('composio') && Boolean(settings.mailAccount), does: 'Drafts replies to people who write to you' },
     { id: 'calendar', name: 'Google Calendar', on: hasApp('composio') && Boolean(settings.calendarAccount), does: 'Finds times with other replicas, adds what you approve' },
     { id: 'telegram', name: 'Telegram', on: settings.telegramPaired, does: 'Asks for your yes where you are' },
-    { id: 'slack', name: 'Slack', on: hasApp('slack'), does: 'Tells you in a channel when something waits' },
+    { id: 'slack', name: 'Slack', on: hasSlack(), does: 'Tells you in a channel when something waits' },
     { id: 'linkedin', name: 'LinkedIn', on: hasApp('apify'), does: 'Reads your own profile when you ask' },
     { id: 'x', name: 'X', on: hasApp('apify'), does: 'Reads your own posts when you ask, to write like you' },
   ];

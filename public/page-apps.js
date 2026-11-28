@@ -1,4 +1,4 @@
-import { act, apps, hasApp, load, set, store } from './store.js';
+import { act, apps, hasApp, hasSlack, load, set, store } from './store.js';
 import { spanOf } from './meeting.js';
 import { at, button, call, choices, doing, field, h, icon, logo, toggle } from './ui.js';
 
@@ -41,7 +41,7 @@ function telegram() {
 
 function slack() {
   const { settings } = store.state;
-  const on = hasApp('slack');
+  const on = hasSlack();
   const channel = h('input', { placeholder: '#replica', maxlength: 80, 'aria-label': 'Slack channel' });
   channel.value = settings.slackChannel;
   return appCard('slack', on, on ? 'Connected' : 'Not connected',
@@ -119,7 +119,7 @@ function agents() {
 
 function asking() {
   const { settings } = store.state;
-  const canTell = [['web', 'This page', true], ['telegram', 'Telegram', settings.telegramPaired], ['slack', 'Slack', hasApp('slack') && Boolean(settings.slackChannel)]].filter(([, , ready]) => ready);
+  const canTell = [['web', 'This page', true], ['telegram', 'Telegram', settings.telegramPaired], ['slack', 'Slack', hasSlack() && Boolean(settings.slackChannel)]].filter(([, , ready]) => ready);
   return h('section', { class: 'lead' }, h('span', { class: 'lead-mark' }, icon('bell', 22)),
     h('div', {}, h('b', {}, 'Where it asks for your yes'), h('p', {}, canTell.length > 1 ? 'This page always works too. On Telegram you can also answer with your own words.' : 'On this page. Pair Telegram or connect Slack below to be asked there as well.')),
     canTell.length > 1 ? choices('Where it asks', canTell.map(([id, label]) => [id, label]), settings.askOn, (askOn) => set({ askOn }, 'It asks you there now'), 'seg-plain') : null);
