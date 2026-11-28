@@ -39,6 +39,8 @@ export function apps() {
     { id: 'calendar', name: 'Google Calendar', on: hasApp('composio') && Boolean(settings.calendarAccount), does: 'Finds times with other replicas, adds what you approve' },
     { id: 'telegram', name: 'Telegram', on: settings.telegramPaired, does: 'Asks for your yes where you are' },
     { id: 'slack', name: 'Slack', on: hasSlack(), does: 'Tells you in a channel when something waits' },
+    { id: 'drive', name: 'Google Drive', on: hasApp('composio') && Boolean(settings.driveAccount), does: 'Finds your files by name or by the words in them' },
+    { id: 'notion', name: 'Notion', on: hasApp('notion') && Boolean(settings.lookInNotion), does: 'Looks in the pages you shared, when you ask' },
     { id: 'linkedin', name: 'LinkedIn', on: hasApp('apify'), does: 'Reads your own profile when you ask' },
     { id: 'x', name: 'X', on: hasApp('apify'), does: 'Reads your own posts when you ask, to write like you' },
   ];
@@ -68,6 +70,8 @@ export function appOf({ actor = '', action = '' } = {}) {
   if (action.startsWith('mail') || actor === 'mail') return 'gmail';
   if (action.startsWith('slack')) return 'slack';
   if (action.startsWith('meeting')) return 'calendar';
+  if (action.startsWith('notion')) return 'notion';
+  if (action.startsWith('drive')) return 'drive';
   return null;
 }
 

@@ -26,6 +26,7 @@ const RULES = [
 const RULES_LATER = [
   ...RULES.map((rule) => (rule.action === 'slack.post' ? { ...rule, effect: 'ask' } : rule)),
   { action: 'meeting.plan', effect: 'allow', perDay: 10 }, { action: 'meeting.answer', effect: 'allow', perDay: 20 }, { action: 'meeting.set', effect: 'ask' },
+  { action: 'notion.find', effect: 'allow', perDay: 30 }, { action: 'drive.find', effect: 'allow', perDay: 30 },
 ];
 // When Alex told the replica each fact that came from no profile, by its object.
 const TOLD_AT = {
@@ -64,7 +65,7 @@ function model(body) {
   return { content: 'Alex makes Tide, clocks that follow the sea. I can leave a note for them.' };
 }
 
-const connectors = [['custom_api', 'playdeck-model', 'model'], ['custom_api', 'playdeck-telegram', 'telegram'], ['github', 'GitHub', 'github'], ['apify', 'profile-reader', 'reader'], ['composio', 'mail', 'mail'], ['slack', 'Slack', 'slack']]
+const connectors = [['custom_api', 'playdeck-model', 'model'], ['custom_api', 'playdeck-telegram', 'telegram'], ['github', 'GitHub', 'github'], ['apify', 'profile-reader', 'reader'], ['composio', 'mail', 'mail'], ['slack', 'Slack', 'slack'], ['notion', 'Notion', 'notion']]
   .map(([provider, name, baseUrl]) => ({ provider, name, baseUrl }));
 const call = async (connector, path, { method = 'GET', body } = {}) => {
   if (connector.baseUrl === 'model') return Response.json({ choices: [{ message: model(body) }] });
@@ -203,7 +204,7 @@ on('11-24T18:44', () => agent.gate.request({ actor: 'owner', action: 'slack.post
 on('11-25T09:10', comment('42', 'github:quickcash-io', 42, 'Thanks, but Tide does not take promotions.', 'Partnership: We would like to promote our token in your README.'));
 on('11-25T09:15', () => agent.decline(held.get('42')));
 on('11-25T12:20', () => {
-    agent.config.set({ calendarAccount: 'ca_Rm4tK8vNq2Ws', meetHours: ALEX.meetHours });
+    agent.config.set({ calendarAccount: 'ca_Rm4tK8vNq2Ws', meetHours: ALEX.meetHours, lookInNotion: true, driveAccount: 'ca_Tn6yB3wLx8Qd' });
     agent.gate.setRules(RULES_LATER);
   });
 // A mail that came in, as the mail watch hands it over: the reply goes to the address it came from.

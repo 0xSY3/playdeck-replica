@@ -2,18 +2,23 @@ import { act, actionName, families, person, store } from './store.js';
 import { button, choices, doing, field, h, icon, logo } from './ui.js';
 
 const EFFECTS = [['allow', 'Do it'], ['ask', 'Ask me'], ['deny', 'Never']];
-const GROUPS = [
+// The page's two columns of groups. The two lookups sit on the right so that the columns end near each other.
+const LEFT = [
   ['GitHub', 'github', (name) => name.startsWith('github.')],
   ['Mail', 'gmail', (name) => name.startsWith('mail.')],
   ['Calendar', 'calendar', (name) => name.startsWith('meeting.')],
   ['Slack', 'slack', (name) => name.startsWith('slack.')],
+];
+const RIGHT = [
   ['People who write to you', null, (name) => name === 'answer' || name === 'note.leave'],
   ['For you', null, (name) => name === 'reminder.set'],
+  ['Notion', 'notion', (name) => name.startsWith('notion.')],
+  ['Drive', 'drive', (name) => name.startsWith('drive.')],
 ];
 const NOTES = {
   'github.comment': 'On issues and pull requests in your list', 'github.open_issue': 'In a repository on your list', 'mail.reply': 'To the sender, in the same thread', 'mail.write': 'To an address you named', 'mail.find': 'When you ask it to',
   'meeting.plan': 'With another replica, from your free times', 'meeting.set': 'At a time both replicas agreed', 'meeting.answer': 'To a replica that asks for a time with you',
-  'slack.post': 'As you, in a channel you named', answer: 'On your public page, with open facts only', 'note.leave': 'When it cannot answer', 'reminder.set': 'When you ask it to',
+  'slack.post': 'As you, in a channel you named', 'notion.find': 'In pages you shared, when you ask', 'drive.find': 'By name or words, when you ask', answer: 'On your public page, with open facts only', 'note.leave': 'When it cannot answer', 'reminder.set': 'When you ask it to',
 };
 
 const TALLY = [['allow', 'It does alone'], ['ask', 'It asks you first'], ['deny', 'It never does']];
@@ -59,8 +64,8 @@ export function drawRules() {
         h('p', {}, h('b', {}, 'The model cannot change a rule.'), ' Every act is checked here before it happens. A rule for one person beats a rule for anyone, and where no rule fits, it asks you.')),
       ...tally(abilities)),
     h('div', { class: 'rules-grid' },
-      h('div', { class: 'rules-col' }, ...GROUPS.filter(([, app]) => app).map(group)),
-      h('div', { class: 'rules-col' }, ...GROUPS.filter(([, app]) => !app).map(group),
+      h('div', { class: 'rules-col' }, ...LEFT.map(group)),
+      h('div', { class: 'rules-col' }, ...RIGHT.map(group),
         h('section', {}, h('h2', { class: 'sub' }, icon('layers', 16), 'For one person, or for a whole app'),
           special.length ? h('ul', { class: 'list rules' }, ...special.map(({ rule, index }) => h('li', {},
             h('div', {}, h('b', {}, actionName(rule.action)), h('small', {}, `${rule.actor ? `when it is for ${person(rule.actor)}` : 'for anyone'}${rule.perDay ? `, up to ${rule.perDay} a day, then it asks` : ''}`)),

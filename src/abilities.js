@@ -1,5 +1,7 @@
 import { callConnector } from './gateway.js';
 import { ADDRESS, listed as mailListed } from './mail.js';
+import { listed as driveListed } from './drive.js';
+import { listed as notionListed } from './notion.js';
 import { checkMinutes, checkSlots, checkStart } from './meet.js';
 import { span } from './meetings.js';
 import { AbilityError } from './trouble.js';
@@ -150,7 +152,7 @@ const text = { type: 'string' };
 
 // Everything the replica can do. `check` cleans what the model asked for before the gate sees it, `what` is the line
 // the owner and the receipts read, and `words` names the part the owner may rewrite before saying yes.
-export function makeAbilities({ github, config, notes, reminders, slack, mail, meetings = null, mine = null, examples = null, fetchImpl = fetch, now = () => new Date() }) {
+export function makeAbilities({ github, config, notes, reminders, slack, mail, notion = null, drive = null, meetings = null, mine = null, examples = null, fetchImpl = fetch, now = () => new Date() }) {
   const signed = (body, auto) => (auto && config.get().signature ? `${body}\n\n${config.get().signature}` : body);
   return {
     'github.comment': {
@@ -210,6 +212,31 @@ export function makeAbilities({ github, config, notes, reminders, slack, mail, m
       what: () => 'look in the mail',
       run: async ({ query }) => mailListed(await mail.find(query)),
       // What it brings back was written by others.
+      reads: true,
+    },
+    'notion.find': {
+      title: 'Look in your Notion',
+      about: 'Search the pages the owner shared from their Notion, by words in a title or in the text. It reads; it never writes there.',
+      words: 'query',
+      params: { type: 'object', properties: { query: text }, required: ['query'] },
+      check: ({ query }) => ({ query: words(query, 'the search', 200) }),
+      what: () => 'look in Notion',
+      run: async ({ query }) => {
+        if (!config.get().lookInNotion) throw new AbilityError('looking in Notion is switched off on the Connections page');
+        return notionListed(await notion.find(query));
+      },
+      // A page may have been written by anyone it is shared with.
+      reads: true,
+    },
+    'drive.find': {
+      title: 'Look in your Drive',
+      about: "Find files in the owner's Google Drive by words in the name or in the text. It gives each file's name and link; it opens, changes and shares nothing.",
+      words: 'query',
+      params: { type: 'object', properties: { query: text }, required: ['query'] },
+      check: ({ query }) => ({ query: words(query, 'the search', 200) }),
+      what: () => 'look in Drive',
+      run: async ({ query }) => driveListed(await drive.find(query)),
+      // A file shared with the owner was named by someone else.
       reads: true,
     },
     'note.leave': {

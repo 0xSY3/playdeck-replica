@@ -84,6 +84,26 @@ function calendar() {
     line('Another replica is told which of its times suit you, never why the others do not. A time both have waits for your yes.'));
 }
 
+function drive() {
+  const { settings } = store.state;
+  const on = hasApp('composio');
+  const account = h('input', { placeholder: 'ca_…', maxlength: 43, 'aria-label': 'Connected account', spellcheck: 'false' });
+  account.value = settings.driveAccount ?? '';
+  return appCard('drive', on && Boolean(settings.driveAccount), on ? (settings.driveAccount ? 'Connected' : 'Choose an account') : 'Not connected',
+    on ? h('form', { class: 'row', onsubmit: doing(() => set({ driveAccount: account.value.trim() })) }, account, button('Save account', { type: 'submit' }))
+      : line('Connect the same connector as for the mail. It holds your Google sign-in; this machine never does.'),
+    settings.driveAccount ? line('It finds files when you ask, and gives you the name and the link. It opens, changes and shares nothing.') : null);
+}
+
+// Connecting Notion in the dashboard gives the replica no reach by itself: the owner switches the looking on here.
+function notion() {
+  const { settings } = store.state;
+  const on = hasApp('notion');
+  return appCard('notion', on && Boolean(settings.lookInNotion), on ? (settings.lookInNotion ? 'Connected' : 'Switched off') : 'Not connected',
+    on ? toggle('Look in my Notion when I ask', Boolean(settings.lookInNotion), (lookInNotion) => set({ lookInNotion }, lookInNotion ? 'It can look now' : 'Stopped'), 'Only the pages you shared with the connection, in Notion itself. It reads them and never writes there.')
+      : line('Connect Notion in the Sprites dashboard, then share the pages it may read with that connection.'));
+}
+
 // The two places it can read the owner's own profile from, when they ask on the Memory page.
 function profile(id) {
   const on = hasApp('apify');
@@ -134,7 +154,7 @@ export function drawApps() {
   return h('div', { class: 'wide-column' },
     asking(),
     connectors === null ? h('p', { class: 'chip chip-red' }, 'The gateway did not answer. Trying again.') : null,
-    h('div', { class: 'app-grid' }, h('div', { class: 'stack' }, github(), calendar(), profile('linkedin')), h('div', { class: 'stack' }, gmail(), slack(), telegram(), profile('x'), agents())),
+    h('div', { class: 'app-grid' }, h('div', { class: 'stack' }, github(), calendar(), notion(), profile('linkedin')), h('div', { class: 'stack' }, gmail(), slack(), telegram(), drive(), profile('x'), agents())),
     h('section', { class: 'card parts' }, ...parts.map(([label, mark, on, text]) => h('div', {}, h('span', { class: 'app-face' }, icon(mark, 17)), h('div', {}, h('b', {}, label), h('small', {}, text)), h('span', { class: `chip ${on ? 'chip-green' : ''}` }, on ? 'Connected' : 'Not connected'))),
       h('p', { class: 'status' }, icon('key-round', 14), 'The keys to all of these stay at the gateway. This machine never holds one.')));
 }

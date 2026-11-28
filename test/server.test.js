@@ -361,3 +361,19 @@ test('another replica learns which times suit only through an open door and a ru
   assert.equal(last.status, 429);
   w.close();
 });
+
+test('switching on a lookup from the page allows it when asked, and an odd account id is refused', async () => {
+  const w = await serve();
+  const { cookie } = await arrive(w);
+  const ruleFor = (action) => w.agent.gate.rules.find((r) => r.action === action);
+  assert.equal(ruleFor('notion.find'), undefined);
+  assert.equal((await w.ask('/owner/settings', { body: { lookInNotion: true }, cookie })).status, 200);
+  assert.deepEqual(ruleFor('notion.find'), { action: 'notion.find', effect: 'allow', perDay: 30 });
+  assert.equal((await w.ask('/owner/settings', { body: { driveAccount: 'my drive' }, cookie })).status, 400);
+  assert.equal(ruleFor('drive.find'), undefined);
+  assert.equal((await w.ask('/owner/settings', { body: { driveAccount: 'ca_drive123456' }, cookie })).status, 200);
+  assert.deepEqual(ruleFor('drive.find'), { action: 'drive.find', effect: 'allow', perDay: 30 });
+  assert.equal((await w.ask('/owner/settings', { body: { driveAccount: '', lookInNotion: false }, cookie })).status, 200);
+  assert.deepEqual([w.agent.config.get().driveAccount, w.agent.config.get().lookInNotion], ['', false]);
+  w.close();
+});

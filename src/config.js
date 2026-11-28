@@ -20,6 +20,10 @@ export const DEFAULTS = {
   // Which connected account at the same service is the owner's Google Calendar ("ca_…"), and when they take
   // meetings (src/meet.js). Without hours, weekdays from nine to five on the owner's own clock.
   calendarAccount: '',
+  // Composio's id of the Google Drive account it may look in.
+  driveAccount: '',
+  // The owner's switch for looking in Notion. A connector alone gives the replica no reach into it.
+  lookInNotion: false,
   meetHours: null,
   watchingMailSince: null,
   watching: false,

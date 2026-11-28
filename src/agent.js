@@ -5,6 +5,7 @@ import { Awake } from './awake.js';
 import { Calendar } from './calendar.js';
 import { Config } from './config.js';
 import { familyDinner } from './dinner.js';
+import { Drive } from './drive.js';
 import { Gate } from './gate.js';
 import { callConnector, listConnectors } from './gateway.js';
 import { Graph } from './graph.js';
@@ -16,6 +17,7 @@ import { Machine, MachineError, SavePoints } from './machine.js';
 import { Mail, MailWatch } from './mail.js';
 import { Meetings } from './meetings.js';
 import { Model } from './model.js';
+import { Notion } from './notion.js';
 import { Owner, SignInError } from './owner.js';
 import { ProfileError, Profiles } from './profiles.js';
 import { Receipts } from './receipts.js';
@@ -91,9 +93,11 @@ export class Agent {
     this.slack = new Slack({ connector: (provider) => this.connector(provider), call });
     this.mail = new Mail({ connector: () => this.connector('composio'), account: () => this.config.get().mailAccount, call });
     this.calendar = new Calendar({ connector: () => this.connector('composio'), account: () => this.config.get().calendarAccount, call });
+    this.notion = new Notion({ connector: () => this.connector('notion'), call });
+    this.drive = new Drive({ connector: () => this.connector('composio'), account: () => this.config.get().driveAccount, call });
     // A time two replicas agreed meets the gate like any other act, so it is the owner's rules that say whether it waits.
     this.meetings = new Meetings({ log: new Log(file('meetings.jsonl')), calendar: this.calendar, config: this.config, examples, owner: () => this.owner.record, propose: (request) => this.gate.request(request), fetchImpl, now });
-    this.abilities = makeAbilities({ github: this.github, slack: this.slack, mail: this.mail, meetings: this.meetings, config: this.config, notes: this.notes, reminders: this.reminders, mine: this.mine, examples, fetchImpl, now });
+    this.abilities = makeAbilities({ github: this.github, slack: this.slack, mail: this.mail, notion: this.notion, drive: this.drive, meetings: this.meetings, config: this.config, notes: this.notes, reminders: this.reminders, mine: this.mine, examples, fetchImpl, now });
     this.gate = new Gate({
       rulesLog: new Log(file('rules.jsonl')),
       heldLog: new HeldLog({ plain: new Log(file('held.jsonl')), sealed: this.letters, isPrivate: (r) => r.action.startsWith('mail.') }),
@@ -273,6 +277,12 @@ export class Agent {
   useMail(account) {
     this.config.set({ mailAccount: account, ...(account ? {} : { watchingMail: false }) });
     if (account && !this.gate.rules.some((r) => r.action === 'mail.find')) this.gate.setRules([...this.gate.rules, { action: 'mail.find', effect: 'allow', perDay: 100 }]);
+  }
+
+  // Switching a lookup on is the owner's yes to searches when they ask, as choosing the mail account is. A rule the
+  // owner already set for it is left as it is.
+  mayLook(action, perDay = 30) {
+    if (!this.gate.rules.some((r) => r.action === action)) this.gate.setRules([...this.gate.rules, { action, effect: 'allow', perDay }]);
   }
 
   async readProfile(kind, value) {

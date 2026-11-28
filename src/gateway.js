@@ -53,7 +53,12 @@ export async function listConnectors({ fetchImpl = fetch } = {}) {
   return readyConnectors(list);
 }
 
-export async function callConnector(connector, path, { method = 'GET', body, fetchImpl = fetch, timeoutMs } = {}) {
+// The names of the headers that say who is calling (Authorization, Proxy-Authorization, Cookie, X-Api-Key), in any
+// letter case. The gateway adds the credential on its way out; nothing here may set one.
+const CREDENTIAL = /^(?:authorization|proxy-authorization|cookie|x-api-key)$/i;
+
+// `headers` is for what a service wants named on each call, such as the version of its API.
+export async function callConnector(connector, path, { method = 'GET', body, headers = {}, fetchImpl = fetch, timeoutMs } = {}) {
   // A base URL from anywhere but the gateway would send the request, and whatever it carries, to someone else.
   if (!connector.baseUrl.startsWith(`${GATEWAY}/`)) {
     throw new GatewayError(`not a gateway address: ${connector.baseUrl}`);
@@ -61,7 +66,9 @@ export async function callConnector(connector, path, { method = 'GET', body, fet
   if (!path.startsWith('/') || path.split(/[/?#]/).includes('..')) {
     throw new GatewayError(`not a plain connector path: ${path}`);
   }
-  const init = body === undefined ? { method }
-    : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  if (Object.keys(headers).some((name) => CREDENTIAL.test(name))) throw new GatewayError('a call does not carry a credential of its own');
+  const named = Object.keys(headers).length > 0;
+  const init = body === undefined ? { method, ...(named ? { headers: { ...headers } } : {}) }
+    : { method, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
   return request(connector.baseUrl + path, init, fetchImpl, timeoutMs);
 }

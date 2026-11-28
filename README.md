@@ -41,6 +41,9 @@ screens are laid out were Playdeck's before the event, and the pages here were w
   `POST /meet`, only through an open door and a rule that allows it.
 - Calendar: through Composio's Google Calendar, if connected. The times it shows as busy count when times are offered,
   and a meeting the owner approved is added with nobody invited. What the events are about is never read.
+- Looking things up: asked by the owner, it searches the Notion pages they shared with the connector, and finds files in
+  their Google Drive by name or by the words in them. Both only read. What they bring back was written by other people,
+  so it reaches the model as text to read, and after reading it no rule lets the replica act without a yes.
 - A new key: whoever may have shown their recovery key makes another on the Memory page. Everything is encrypted again
   and the old key opens nothing.
 - Receipts: every decision and act is a line carrying the hash of the line before it. A receipt keeps a hash of the
@@ -93,11 +96,14 @@ Connectors are set up in the Sprites dashboard and granted to Sprites with the l
 
 - `playdeck-model`: a custom API connector to any chat-completions service. The model's name goes in the data folder's
   `config.json`, with `"listEffort": "low"` for one that thinks before it answers.
-- `github`, and `slack` if wanted: the provider's own sign-in.
+- `github`, and `slack` or `slack_bot` if wanted: the provider's own sign-in. With both Slack connectors, what the owner
+  asked to be posted goes out as them and notes to the owner come from the bot.
+- `notion`, if wanted: the dashboard's own Notion connector. It reaches the pages shared with it in Notion, and the
+  replica looks in them only once that is switched on under Connections.
 - Apify, if wanted: the dashboard's own Apify connector. Only the owner's own LinkedIn and X profiles are read with it,
   when the owner asks; GitHub and web pages are read without it.
-- Composio, if wanted, for Gmail and Google Calendar: a project of its own with only those two connected. Composio then
-  holds the Google sign-in.
+- Composio, if wanted, for Gmail, Google Calendar and Google Drive: a project of its own with only those connected.
+  Composio then holds the Google sign-in.
 - `playdeck-telegram`, if wanted: a custom API connector to the Bot API with the token in the URL path.
 
 ## What is not ours

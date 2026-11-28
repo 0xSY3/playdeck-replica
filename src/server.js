@@ -184,6 +184,7 @@ const SETTINGS = {
   // Composio's id of a connected account
   mailAccount: (v) => { if (v !== '' && !/^ca_[A-Za-z0-9_-]{6,40}$/.test(v)) throw new Refused(400, 'an account id starts with ca_'); return v; },
   calendarAccount: (v) => { if (v !== '' && !/^ca_[A-Za-z0-9_-]{6,40}$/.test(v)) throw new Refused(400, 'an account id starts with ca_'); return v; },
+  driveAccount: (v) => { if (v !== '' && !/^ca_[A-Za-z0-9_-]{6,40}$/.test(v)) throw new Refused(400, 'an account id starts with ca_'); return v; },
   // When the owner takes meetings: the days and two times on their own clock.
   meetHours: (v) => {
     try {
@@ -201,6 +202,7 @@ const SETTINGS = {
   // A name the browser gave, kept only if this runtime knows it.
   timeZone: (v) => { if (typeof v !== 'string' || zoneOf(v) !== v) throw new Refused(400, 'a time zone such as Europe/Paris'); return v; },
   watchingMail: Boolean,
+  lookInNotion: Boolean,
   watching: Boolean,
   includeOwn: Boolean,
   awake: Boolean,
@@ -249,6 +251,8 @@ const OWNER_ROUTES = {
     if (changes.watchingMail && !agent.config.get().watchingMail) changes.watchingMailSince = agent.now().toISOString();
     agent.config.set(changes);
     if ('mailAccount' in changes) agent.useMail(changes.mailAccount);
+    if (changes.driveAccount) agent.mayLook('drive.find');
+    if (changes.lookInNotion) agent.mayLook('notion.find');
     if ('awake' in changes) await agent.awake.set(changes.awake);
   },
   'POST /owner/pair': ({ agent }) => ({ code: agent.telegram.pairCode() }),

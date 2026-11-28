@@ -11,6 +11,8 @@ const FACT_CHARS = 160;
 export const STYLE = 'when writing';
 const OWN_TOOLS = ['github.comment', 'github.open_issue', 'slack.post', 'reminder.set', 'replica.ask', 'meeting.plan'];
 const MAIL_TOOLS = ['mail.find', 'mail.write'];
+const NOTION_TOOLS = ['notion.find'];
+const DRIVE_TOOLS = ['drive.find'];
 const VISITOR_TOOLS = ['note.leave'];
 
 const line = ({ subject, relation, object }) => `- ${subject} ${relation}: ${object}`;
@@ -106,7 +108,9 @@ export class Replica {
 
   // The owner, signed in. Nothing of the talk is written to disk except the facts learned from the owner's own words.
   async talk({ text, history = [] }) {
-    const { repos, mailAccount } = this.config.get();
+    const { repos, mailAccount, driveAccount, lookInNotion } = this.config.get();
+    // A tool is offered only for what the owner connected and switched on.
+    const tools = [...OWN_TOOLS, ...(mailAccount ? MAIL_TOOLS : []), ...(lookInNotion ? NOTION_TOOLS : []), ...(driveAccount ? DRIVE_TOOLS : [])];
     const system = [
       `${this.#who({ clock: true })} You are talking with them now.`,
       'Answer in a few plain sentences. When they ask for something to be done, use a tool. A tool result with state "held" means it waits on this page with its own Approve button: say so in one short sentence, do not ask for a yes in the talk, and never say a held thing was done. What they tell you about themselves is learned by itself after each message, with no tool.',
@@ -115,7 +119,7 @@ export class Replica {
       FENCE_RULE,
       this.#memory(text, { own: true, style: true }),
     ].join('\n\n');
-    const { text: reply, did } = await this.#loop({ actor: 'owner', tools: mailAccount ? [...OWN_TOOLS, ...MAIL_TOOLS] : OWN_TOOLS, messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: text }] });
+    const { text: reply, did } = await this.#loop({ actor: 'owner', tools, messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: text }] });
     const learned = await this.learn(text);
     return { reply, did, learned };
   }
