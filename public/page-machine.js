@@ -1,6 +1,6 @@
 import { titleOf } from './page-saves.js';
 import { act, apps, load, store, wakeWords } from './store.js';
-import { at, blank, button, call, doing, h, icon, lasting, logo, plural, svg, toast } from './ui.js';
+import { at, blank, button, call, doing, h, icon, lasting, loading, logo, plural, svg, toast } from './ui.js';
 
 const DAY_MS = 86_400_000;
 const DAYS = 7;
@@ -194,7 +194,7 @@ function reach() {
 
 export function drawMachine() {
   readMachine();
-  if (!machine) return blank('server', 'Asking the machine', 'One moment.');
+  if (!machine) return loading('Asking the machine');
   if (machine.problem) return blank('server', 'The machine did not answer', machine.problem, button('Ask again', { onclick: () => readMachine({ force: true }) }));
   if (!machine.available) return blank('server', 'Only on a Sprite', 'This copy is not running on a Fly.io Sprite, so there is no machine to show.');
   return h('div', { class: 'wide-column machine' },

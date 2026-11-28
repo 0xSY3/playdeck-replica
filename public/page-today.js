@@ -1,7 +1,7 @@
 import { heldCard } from './page-needs.js';
 import { drawGraph } from './graph.js';
 import { apps, choiceOf, hasApp, load, receiptWords, sentence, set, store } from './store.js';
-import { SignedOut, button, call, doing, h, icon, lasting, logo, plural } from './ui.js';
+import { SignedOut, button, call, doing, h, icon, lasting, logo, plural, thinking as waitingFor } from './ui.js';
 
 const DAY_MS = 86_400_000;
 const chat = [];
@@ -92,7 +92,7 @@ const turn = (...inside) => h('div', { class: 'turn' }, h('img', { class: 'turn-
 
 function drawTurn({ mine, text, did = [], learned = [], thinking, isBad }) {
   if (mine) return h('p', { class: 'bubble' }, text);
-  if (thinking) return turn(h('p', { class: 'dots', 'aria-label': 'Thinking' }, h('i', {}), h('i', {}), h('i', {})));
+  if (thinking) return turn(waitingFor('Thinking'));
   const held = did.filter((d) => d.state === 'held').map(({ id }) => store.state.held.find((r) => r.id === id)).filter(Boolean);
   return turn(
     h('p', { class: `said ${isBad ? 'bad' : ''}` }, text),

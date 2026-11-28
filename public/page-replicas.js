@@ -1,5 +1,5 @@
 import { set, store } from './store.js';
-import { blank, button, call, doing, h, icon } from './ui.js';
+import { blank, button, call, doing, h, icon, loading, thinking } from './ui.js';
 
 let people = null;
 let asking = false;
@@ -84,14 +84,14 @@ function askBox(list) {
     heard ? h('div', { class: 'heard' },
       example ? h('img', { src: `/people/${example.slug}.svg`, width: 40, height: 40, alt: '' }) : h('span', { class: 'app-face' }, icon('globe', 16)),
       h('div', {}, h('b', {}, `${heard.name}'s replica ${heard.waiting ? 'is answering' : 'answered'}`),
-        heard.waiting ? h('p', { class: 'dots', 'aria-label': 'Waiting' }, h('i', {}), h('i', {}), h('i', {})) : h('p', {}, heard.reply)),
+        heard.waiting ? thinking('Waiting', false) : h('p', {}, heard.reply)),
       h('small', { class: 'heard-note' }, 'It answers from what its owner made public, and its owner\'s rules decide.')) : null,
     h('p', { class: 'soft' }, 'Your replica can ask them too, when you tell it to. That goes through your rules: by default it asks you first.'));
 }
 
 export function drawReplicas() {
   readPeople();
-  if (!people) return blank('users', 'Finding replicas', 'One moment.');
+  if (!people) return loading('Finding replicas');
   if (people.problem) return blank('users', 'Could not list them', people.problem);
   return h('div', { class: 'wide-column replicas' },
     h('ul', { class: 'people' }, ...people.map(card)),

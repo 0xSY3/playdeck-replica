@@ -1,6 +1,6 @@
 import { usePasskey } from './keys.js';
 import { store } from './store.js';
-import { at, blank, button, call, doing, h, icon, toast } from './ui.js';
+import { at, blank, button, call, doing, h, icon, loading, thinking, toast } from './ui.js';
 
 const FRESH_MS = 30_000;
 
@@ -96,7 +96,7 @@ function table() {
     h('p', { class: 'soft' }, 'Ask once and its past selves answer, each from the facts you had made public by its day.'),
     h('form', { class: 'row dinner-ask', onsubmit: ask }, box, button('Ask them', { look: 'main', type: 'submit' })),
     dinner ? h('p', { class: 'dinner-q' }, dinner.question) : null,
-    dinner && !seats ? h('p', { class: 'dots', 'aria-label': 'They are thinking' }, h('i', {}), h('i', {}), h('i', {})) : null,
+    dinner && !seats ? thinking('They are thinking') : null,
     seats ? h('ul', { class: 'seats' }, ...seats.map((self, i) => h('li', { class: `seat seat-${i % 4}` },
       h('img', { src: '/face.svg', width: 40, height: 40, alt: '' }),
       h('div', {}, h('b', {}, selfName(self, i)), h('p', { class: self.error ? 'bad' : '' }, self.error ? `Could not answer: ${self.error}` : self.answer))))) : null);
@@ -107,7 +107,7 @@ export function drawSaves() {
     return blank('rotate-ccw', 'Going back', 'The machine is starting again from that save point. Sign in once it is back, in about a minute.', button('Reload', { look: 'main', onclick: () => location.reload() }));
   }
   readSaves();
-  if (!saves) return blank('layers', 'Asking the machine', 'One moment.');
+  if (!saves) return loading('Asking the machine');
   if (saves.problem) return blank('layers', 'The machine did not answer', saves.problem, button('Ask again', { onclick: () => readSaves({ force: true }) }));
   if (!saves.available) return blank('layers', 'Only on a Sprite', 'Save points are made by Fly.io, so this copy has none.');
   return h('div', { class: 'two two-even saves-page' }, timeline(), table());

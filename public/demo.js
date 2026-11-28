@@ -3,7 +3,7 @@
 // replicas' /e/<slug>/ask, from Alex's facts and what was added in this tab; when it cannot answer, the page says so.
 import { MACHINE, MADE_AT, SAVES, STATE } from './demo-state.js';
 import { readPeople } from './page-replicas.js';
-import { button, h, toast } from './ui.js';
+import { button, h, thinking, toast } from './ui.js';
 
 const FIRST = '0'.repeat(64);
 // What the demo's model takes with each message (src/demo-talk.js): Alex's facts and twelve more, and the last eight
@@ -194,7 +194,7 @@ const visitEl = h('div', { class: 'demo-visit' }, visitThread,
 
 function showVisit() {
   visitThread.replaceChildren(...visit.thread.map((m) => h('p', { class: m.from === 'them' ? 'bubble' : m.from === 'replica' ? 'demo-visit-reply' : 'demo-visit-note' }, m.text)),
-    visit.isWaiting ? h('p', { class: 'dots', 'aria-label': 'Answering' }, h('i', {}), h('i', {}), h('i', {})) : '');
+    visit.isWaiting ? thinking('Answering') : '');
   visitSend.disabled = visit.isWaiting;
 }
 

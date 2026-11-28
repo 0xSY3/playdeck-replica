@@ -1,5 +1,5 @@
 import { hasApp, load, sentence, store } from './store.js';
-import { SignedOut, button, call, doing, h, icon, logo } from './ui.js';
+import { SignedOut, button, call, doing, grid, h, icon, logo } from './ui.js';
 
 const PROFILES = [
   ['github', 'GitHub', 'github.com/you', false],
@@ -32,7 +32,7 @@ async function readOne(row) {
   const { kind, input, result } = row;
   const started = Date.now();
   const note = h('span', {}, 'Reading');
-  result.replaceChildren(h('p', { class: 'working' }, h('i', { class: 'spin' }), note));
+  result.replaceChildren(h('p', { class: 'working' }, grid(), note));
   const tick = setInterval(() => { note.textContent = `Reading, ${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
   let found;
   try {

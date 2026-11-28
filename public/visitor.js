@@ -1,4 +1,4 @@
-import { $, call, h, icon } from './ui.js';
+import { $, call, h, icon, thinking } from './ui.js';
 
 const POLL_MS = 6000;
 // An invite link carries its key after the #, which browsers do not send along with the request for the page.
@@ -10,7 +10,8 @@ let thread = null;
 const bubble = ({ from, text }) => h('p', { class: from === 'them' ? 'bubble' : 'answer' }, text);
 
 function show(messages, note = '') {
-  $('talk').replaceChildren(...messages.map(bubble), ...(note ? [h('p', { class: 'note' }, note)] : []));
+  // The note is a line of words, or what stands for an answer on its way.
+  $('talk').replaceChildren(...messages.map(bubble), ...(note ? [typeof note === 'string' ? h('p', { class: 'note' }, note) : note] : []));
   $('talk').scrollTop = $('talk').scrollHeight;
 }
 
@@ -71,7 +72,7 @@ $('ask').addEventListener('submit', async (event) => {
   if (!text) return;
   const button = $('ask').querySelector('button');
   button.disabled = true;
-  show([...messages, { from: 'them', text }], 'Thinking');
+  show([...messages, { from: 'them', text }], thinking('Thinking'));
   try {
     const done = await call(`${base}/ask`, { text, thread, key });
     ({ thread, messages } = done);

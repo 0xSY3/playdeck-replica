@@ -2,6 +2,8 @@ import { ICONS } from './icons.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const JOB_PAUSE_MS = 700;
+// A button shows that it is at work only when the work takes longer than this, so a quick press does not flicker.
+const BUSY_AFTER_MS = 160;
 
 export const $ = (id) => document.getElementById(id);
 
@@ -27,6 +29,21 @@ export function svg(tag, attrs = {}, ...children) {
 export function icon(name, size = 16) {
   return svg('svg', { class: 'icon', viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true' }, ...ICONS[name].map(([tag, attrs]) => svg(tag, attrs)));
 }
+
+// Which ring of a square grid a dot is in, counted from the middle: the ripple lights the grid ring by ring.
+const ringOf = (index, side) => Math.round(Math.hypot(Math.floor(index / side) - (side - 1) / 2, (index % side) - (side - 1) / 2));
+
+// The mark for "at work": a small grid of dots. Three a side, a lit dot runs round its rim; five a side, for a
+// whole page that waits, light ripples out from its middle.
+export function grid(side = 3) {
+  return h('span', { class: `grid grid-${side}`, 'aria-hidden': 'true' }, ...Array.from({ length: side * side }, (_, index) => h('i', { class: `ring-${ringOf(index, side)}` })));
+}
+
+// Stands where an answer will be. The words are shown beside the grid; without them only a screen reader hears them.
+export const thinking = (label, isSaid = true) => h('p', { class: 'dots', 'aria-label': label }, grid(), isSaid ? h('span', {}, label) : null);
+
+// A page that has asked its machine and waits for the answer.
+export const loading = (head) => h('div', { class: 'blank blank-wait', role: 'status' }, grid(5), h('b', {}, head));
 
 export const logo = (name, size = 20) => h('img', { class: `logo logo-${name}`, src: `/apps/${name}.svg`, width: size, height: size, alt: '' });
 
@@ -75,19 +92,26 @@ export function toast(text, isBad = false) {
 let whenSignedOut = () => {};
 export const onSignedOut = (work) => { whenSignedOut = work; };
 
-// Runs what a button does: no second press while it runs, and a failure is said, not swallowed.
+// Runs what a button does: no second press while it runs, and a failure is said, not swallowed. A button whose work
+// takes a while keeps its colour and shows the grid where its mark was.
 export function doing(work) {
   return async (event) => {
     event?.preventDefault();
     const button = event?.submitter ?? event?.currentTarget;
     const canWait = button && 'disabled' in button;
     if (canWait) button.disabled = true;
+    const mark = button instanceof HTMLButtonElement ? grid() : null;
+    button?.classList.toggle('busy', Boolean(mark));
+    const shown = mark ? setTimeout(() => button.prepend(mark), BUSY_AFTER_MS) : 0;
     try {
       await work(event);
     } catch (error) {
       if (error instanceof SignedOut) whenSignedOut();
       else toast(error.name === 'NotAllowedError' ? 'The passkey was not used' : error.message, true);
     }
+    clearTimeout(shown);
+    mark?.remove();
+    button?.classList.remove('busy');
     if (canWait) button.disabled = false;
   };
 }

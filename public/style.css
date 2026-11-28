@@ -213,8 +213,6 @@ code { font: 12.5px var(--mono); color: var(--ink-3); }
 .ticks .check { align-items: flex-start; }
 .ticks input { margin: 3px 0 0; }
 .working { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: 14px; font-variant-numeric: tabular-nums; }
-.spin { width: 15px; height: 15px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
-@keyframes spin { to { rotate: 1turn; } }
 
 /* The shell */
 .app { display: grid; grid-template-columns: 232px minmax(0, 1fr) 300px; height: 100vh; height: 100dvh; overflow: hidden; }
@@ -234,7 +232,10 @@ code { font: 12.5px var(--mono); color: var(--ink-3); }
 .nav-item { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 6px 10px; border-radius: 10px; color: var(--ink-2); font-size: 14px; }
 .nav-item:hover { background: var(--raised); color: var(--ink); }
 .nav-item[aria-current] { background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow); color: var(--ink); font-weight: 600; }
-.nav-item[aria-current] .icon { color: var(--accent); }
+/* Each page's mark is a tile in that page's own colour, the colour its header and cards take (see [data-page] below). */
+.nav-mark { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 7px; background: linear-gradient(155deg, color-mix(in srgb, var(--tone) 72%, #fff), var(--tone)); color: #fff; box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.06), 0 1px 2px color-mix(in srgb, var(--tone) 35%, transparent); }
+.nav-mark .icon { stroke-width: 2; }
+[data-theme='dark'] .nav-mark { background: linear-gradient(155deg, var(--tone), color-mix(in srgb, var(--tone) 78%, #000)); color: #0b0f17; }
 .count { min-width: 20px; margin-left: auto; padding: 0 6px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
 [data-theme='dark'] .count { color: #0b0f17; }
 .side-foot { display: flex; align-items: center; gap: 10px; padding: 12px 4px 2px 6px; border-top: 1px solid var(--line); }
@@ -298,11 +299,36 @@ code { font: 12.5px var(--mono); color: var(--ink-3); }
 .turn-who { margin-top: 5px; font-size: 13px; font-weight: 600; }
 .said { white-space: pre-wrap; overflow-wrap: anywhere; }
 .bubble { justify-self: end; max-width: 78%; padding: 10px 15px; border-radius: 15px 15px 4px 15px; background: var(--raised); white-space: pre-wrap; overflow-wrap: anywhere; }
-.dots { display: flex; gap: 5px; padding: 8px 0; }
-.dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); animation: dots 1.2s ease-in-out infinite; }
-.dots i:nth-child(2) { animation-delay: 0.15s; }
-.dots i:nth-child(3) { animation-delay: 0.3s; }
-@keyframes dots { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
+/* At work: a small grid of dots (ui.js grid). Three a side, a lit dot runs round the rim, each dot a beat after the
+   one before it; five a side, for a whole page that waits, light ripples out from the middle ring by ring. */
+.grid { --dot: 3px; display: inline-grid; flex: none; grid-template-columns: repeat(3, var(--dot)); gap: calc(var(--dot) * 0.7); color: var(--accent); }
+.grid i { width: var(--dot); height: var(--dot); border-radius: 50%; background: currentColor; opacity: 0.16; }
+.grid-3 i { animation: grid-run 1.2s linear infinite; }
+.grid-3 i:nth-child(1) { animation-delay: -1.2s; }
+.grid-3 i:nth-child(2) { animation-delay: -1.05s; }
+.grid-3 i:nth-child(3) { animation-delay: -0.9s; }
+.grid-3 i:nth-child(6) { animation-delay: -0.75s; }
+.grid-3 i:nth-child(9) { animation-delay: -0.6s; }
+.grid-3 i:nth-child(8) { animation-delay: -0.45s; }
+.grid-3 i:nth-child(7) { animation-delay: -0.3s; }
+.grid-3 i:nth-child(4) { animation-delay: -0.15s; }
+.grid-3 i:nth-child(5) { animation: grid-rest 1.2s ease-in-out infinite; }
+.grid-5 { --dot: 5px; grid-template-columns: repeat(5, var(--dot)); }
+.grid-5 i { animation: grid-ripple 1.5s ease-in-out infinite; }
+.grid-5 .ring-1 { animation-delay: 0.12s; }
+.grid-5 .ring-2 { animation-delay: 0.24s; }
+.grid-5 .ring-3 { animation-delay: 0.36s; }
+@keyframes grid-run { 0% { opacity: 1; scale: 1.2; } 45%, 100% { opacity: 0.16; scale: 1; } }
+@keyframes grid-rest { 50% { opacity: 0.6; } }
+@keyframes grid-ripple { 0%, 60%, 100% { opacity: 0.15; scale: 1; } 25% { opacity: 1; scale: 1.25; } }
+/* Where an answer will be: the grid and a word for what is being done. */
+.dots { display: flex; align-items: center; gap: 10px; padding: 6px 0; color: var(--ink-3); font-size: 14px; }
+.dots .grid { --dot: 4px; }
+/* A button whose work is running keeps its colour and shows the grid where its mark was (ui.js doing). */
+button.busy:disabled { opacity: 1; cursor: progress; }
+.busy > .icon { display: none; }
+.busy > .grid { color: inherit; }
+.blank-wait { gap: 16px; }
 .tries { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .try { --tone: var(--blue); --tone-soft: var(--blue-soft); display: grid; grid-template-columns: 34px 1fr; column-gap: 12px; align-items: center; padding: 10px 14px; border-radius: 13px; background: var(--tone-soft); box-shadow: inset 0 0 0 1px transparent; transition: box-shadow 0.14s; }
 .try:hover { box-shadow: inset 0 0 0 1px var(--tone); }
@@ -588,7 +614,6 @@ li:nth-child(3) > .how-mark { --mark: var(--green); }
 .top-mark { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 14px; background: color-mix(in srgb, var(--tone) 16%, var(--surface)); color: var(--tone); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 22%, transparent); }
 .pulse, .top .square { background: var(--surface); }
 .nav-item[aria-current] { background: color-mix(in srgb, var(--tone) 13%, var(--surface)); box-shadow: none; }
-.nav-item[aria-current] .icon { color: var(--tone); }
 .face-img { padding: 0; background: #d7f0c2; object-fit: cover; }
 .who-state { width: fit-content; white-space: nowrap; padding: 0 8px; border-radius: 99px; background: var(--ok-soft); font-size: 12px; font-weight: 500; line-height: 20px; }
 .who-rest { background: var(--wait-soft); color: var(--wait) !important; }
@@ -784,7 +809,11 @@ button.stat-card:hover { box-shadow: inset 0 0 0 1px var(--mark); }
   .peek .chip { margin-left: 56px; }
   .door-card { height: 100vh; height: 100dvh; border-radius: 0; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+  /* Standing still, the grid's dots would be too faint to read as a mark. */
+  .grid i { opacity: 0.55; }
+}
 
 /* ---------- Your coding agents (Connections) ---------- */
 .agents-card .tile { color: var(--violet); background: var(--violet-soft); }

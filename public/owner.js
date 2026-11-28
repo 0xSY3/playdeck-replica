@@ -105,7 +105,7 @@ function drawNav() {
     h('p', { class: 'nav-group' }, group),
     ...PAGES.filter((p) => p.group === group).map((p) => {
       const count = p.count?.() ?? 0;
-      return h('button', { type: 'button', class: 'nav-item', 'aria-current': p === current ? 'page' : false, onclick: () => store.go(p.id) }, icon(p.mark, 17), h('span', { class: 'nav-label' }, p.label), h('span', { class: 'nav-short' }, p.short ?? p.label), count ? h('b', { class: 'count' }, String(count)) : null);
+      return h('button', { type: 'button', class: 'nav-item', 'data-page': p.id, 'aria-current': p === current ? 'page' : false, onclick: () => store.go(p.id) }, h('span', { class: 'nav-mark' }, icon(p.mark, 15)), h('span', { class: 'nav-label' }, p.label), h('span', { class: 'nav-short' }, p.short ?? p.label), count ? h('b', { class: 'count' }, String(count)) : null);
     }),
   ]));
   const { name } = store.state.owner;
